@@ -1,0 +1,3 @@
+npm.cmd run build; npx.cmd tsx server/index.ts
+
+npm.cmd run dev

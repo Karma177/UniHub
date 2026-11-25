@@ -1,5 +1,7 @@
 export type EventCategory = 'prova_itinere' | 'esame' | 'lezione' | 'scadenza_admin' | 'ricevimento' | 'altro';
 export type EventSource = 'unihub' | 'google' | 'teams_ics' | 'ai_scan';
+export type CalendarViewMode = 'list' | '3days' | '30days';
+export type CalendarSectionKey = 'oggi' | 'domani' | 'entro_7gg' | 'questo_mese';
 
 export interface CalendarEvent {
   id: string;

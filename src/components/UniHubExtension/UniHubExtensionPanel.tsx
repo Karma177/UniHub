@@ -74,6 +74,11 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     onToastMessage(`Evento "${newEvent.title}" aggiunto al calendario UniHub.`);
   };
 
+  const handleUpdateEvent = (updatedEvent: CalendarEvent) => {
+    setEvents(prev => prev.map(e => (e.id === updatedEvent.id ? updatedEvent : e)));
+    onToastMessage(`Evento "${updatedEvent.title}" aggiornato.`);
+  };
+
   const handleDeleteEvent = (id: string) => {
     setEvents(prev => prev.filter(e => e.id !== id));
     onToastMessage('Evento rimosso dal calendario.');
@@ -139,6 +144,11 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   const handleDeleteTodo = (id: string) => {
     setTodos(prev => prev.filter(t => t.id !== id));
     onToastMessage('Attività eliminata.');
+  };
+
+  const handleUpdateTodo = (updatedTodo: TodoItem) => {
+    setTodos(prev => prev.map(t => (t.id === updatedTodo.id ? updatedTodo : t)));
+    onToastMessage(`Attività "${updatedTodo.text}" aggiornata.`);
   };
 
   // Clipboard handlers
@@ -221,6 +231,11 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
             events={events}
             onAddEvent={handleAddEvent}
             onDeleteEvent={handleDeleteEvent}
+            onUpdateEvent={handleUpdateEvent}
+            todos={todos}
+            onUpdateTodo={handleUpdateTodo}
+            onToggleTodo={handleToggleTodo}
+            onDeleteTodo={handleDeleteTodo}
           />
         )}
 

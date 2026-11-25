@@ -1,6 +1,14 @@
 import assert from 'node:assert';
-import { formatEventDateTimeHeader, formatTimeRange, formatRelativeAcademicTime, formatBadgeDate } from '../src/utils/timeUtils';
+import {
+  formatEventDateTimeHeader,
+  formatTimeRange,
+  formatRelativeAcademicTime,
+  formatBadgeDate,
+  getCalendarSection,
+  isWithinCalendarViewWindow
+} from '../src/utils/timeUtils';
 import { INITIAL_NOTIFICATIONS, INITIAL_CALENDAR_EVENTS } from '../src/data/mockData';
+import { CalendarEvent, TodoItem } from '../src/types';
 import React from 'react';
 
 console.log('--- Starting UniHub Verification Suite ---');
@@ -308,6 +316,396 @@ console.log('Test 5: React Component Rendering and DOM Inspection');
   console.log('  ✓ 5e: ClipboardView rendered successfully with accessible controls.');
 
   console.log('  ✓ Test 5 passed.');
+}
+
+// Test 6: Milestone M1 Requirements (R1, R2, R3)
+console.log('Test 6: Milestone M1 Requirements (R1, R2, R3)');
+{
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const { UnifiedCalendarView } = await import('../src/components/UniHubExtension/UnifiedCalendarView');
+  const fs = await import('node:fs');
+
+  // Reference date: Mon Nov 23 2026 12:00:00
+  const refNow = new Date(2026, 10, 23, 12, 0, 0);
+
+  // --- 6a: Requirement R1 (Time Separators) ---
+  console.log('  Testing 6a: Requirement R1 (Time Separators)');
+  // Unit tests for getCalendarSection
+  const todayIso = new Date(2026, 10, 23, 15, 0).toISOString();
+  const pastIso = new Date(2026, 10, 20, 10, 0).toISOString();
+  const tomorrowIso = new Date(2026, 10, 24, 9, 0).toISOString();
+  const within7Iso = new Date(2026, 10, 28, 14, 0).toISOString();
+  const thisMonthIso = new Date(2026, 11, 10, 10, 0).toISOString();
+
+  assert.strictEqual(getCalendarSection(todayIso, refNow), 'oggi', 'Today date must map to oggi');
+  assert.strictEqual(getCalendarSection(pastIso, refNow), 'oggi', 'Past date must map to oggi');
+  assert.strictEqual(getCalendarSection(tomorrowIso, refNow), 'domani', 'Tomorrow date must map to domani');
+  assert.strictEqual(getCalendarSection(within7Iso, refNow), 'entro_7gg', 'Date within 7 days must map to entro_7gg');
+  assert.strictEqual(getCalendarSection(thisMonthIso, refNow), 'questo_mese', 'Date beyond 7 days must map to questo_mese');
+  assert.strictEqual(getCalendarSection(undefined, refNow), 'oggi', 'Undefined date must fallback to oggi');
+  assert.strictEqual(getCalendarSection('invalid', refNow), 'oggi', 'Invalid date must fallback to oggi');
+
+  // Verify source code tokens for R1
+  const calendarSource = fs.readFileSync('src/components/UniHubExtension/UnifiedCalendarView.tsx', 'utf-8');
+  assert.ok(calendarSource.includes("'oggi'"), 'Calendar source must contain section key "oggi"');
+  assert.ok(calendarSource.includes("'domani'"), 'Calendar source must contain section key "domani"');
+  assert.ok(calendarSource.includes("'entro 7gg'"), 'Calendar source must contain section label "entro 7gg"');
+  assert.ok(calendarSource.includes("'questo mese'"), 'Calendar source must contain section label "questo mese"');
+  assert.ok(calendarSource.includes('Nessun elemento'), 'Calendar source must provide empty section notice');
+
+  // SSR Rendering with partitioned items
+  const r1Events: CalendarEvent[] = [
+    {
+      id: 'e-today',
+      title: 'Lezione Algoritmi',
+      course: 'Informatica',
+      start: todayIso,
+      end: new Date(2026, 10, 23, 17, 0).toISOString(),
+      category: 'lezione',
+      source: 'unihub'
+    },
+    {
+      id: 'e-7gg',
+      title: 'Esame Fisica',
+      course: 'Fisica',
+      start: within7Iso,
+      end: new Date(2026, 10, 28, 16, 0).toISOString(),
+      category: 'esame',
+      source: 'unihub'
+    }
+  ];
+
+  const r1Todos: TodoItem[] = [
+    {
+      id: 't-tomorrow',
+      text: 'Consegna Relazione',
+      course: 'Laboratorio',
+      dueDate: tomorrowIso,
+      priority: 'alta',
+      completed: false,
+      createdAt: new Date().toISOString()
+    }
+  ];
+
+  const r1Html = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: r1Events,
+      todos: r1Todos,
+      referenceDate: refNow,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+
+  // Verify section separators exist in HTML
+  assert.ok(r1Html.includes('Oggi'), 'Rendered calendar must contain Oggi section');
+  assert.ok(r1Html.includes('Domani'), 'Rendered calendar must contain Domani section');
+  assert.ok(r1Html.includes('Entro 7gg'), 'Rendered calendar must contain Entro 7gg section');
+  assert.ok(r1Html.includes('Questo mese'), 'Rendered calendar must contain Questo mese section');
+  assert.ok(r1Html.includes('Nessun elemento'), 'Empty section (Questo mese) must show "Nessun elemento"');
+
+  // Verify items appear under their partition
+  assert.ok(r1Html.includes('Lezione Algoritmi'), 'Event today must be rendered');
+  assert.ok(r1Html.includes('Consegna Relazione'), 'Todo tomorrow must be rendered');
+  assert.ok(r1Html.includes('Esame Fisica'), 'Event within 7 days must be rendered');
+  console.log('    ✓ 6a: Requirement R1 passed.');
+
+  // --- 6b: Requirement R2 (View Switcher Button & 3-day / 30-day Filtering) ---
+  console.log('  Testing 6b: Requirement R2 (View Switcher Button & 3-day / 30-day views)');
+  // Unit tests for isWithinCalendarViewWindow
+  assert.strictEqual(isWithinCalendarViewWindow(todayIso, 'list', refNow), true, 'List view shows today');
+  assert.strictEqual(isWithinCalendarViewWindow(within7Iso, 'list', refNow), true, 'List view shows 7gg event');
+  assert.strictEqual(isWithinCalendarViewWindow(thisMonthIso, 'list', refNow), true, 'List view shows 30gg+ event');
+
+  // 3-day window: [23 Nov, 25 Nov] (3 calendar days: Day 0, Day 1, Day 2)
+  assert.strictEqual(isWithinCalendarViewWindow(todayIso, '3days', refNow), true, '3days view includes today');
+  assert.strictEqual(isWithinCalendarViewWindow(tomorrowIso, '3days', refNow), true, '3days view includes tomorrow');
+  assert.strictEqual(isWithinCalendarViewWindow(within7Iso, '3days', refNow), false, '3days view excludes 28 Nov (+5 days)');
+  assert.strictEqual(isWithinCalendarViewWindow(pastIso, '3days', refNow), false, '3days view excludes past dates');
+
+  // 30-day window: [23 Nov, 22 Dec] (30 calendar days: Day 0..29)
+  assert.strictEqual(isWithinCalendarViewWindow(todayIso, '30days', refNow), true, '30days view includes today');
+  assert.strictEqual(isWithinCalendarViewWindow(within7Iso, '30days', refNow), true, '30days view includes 28 Nov (+5 days)');
+  assert.strictEqual(isWithinCalendarViewWindow(thisMonthIso, '30days', refNow), true, '30days view includes 10 Dec (+17 days)');
+  const twoMonthsIso = new Date(2027, 1, 15).toISOString();
+  assert.strictEqual(isWithinCalendarViewWindow(twoMonthsIso, '30days', refNow), false, '30days view excludes date beyond 30 days');
+
+  // SSR checks for switcher button and view filtering
+  assert.ok(r1Html.includes('Vista lista'), 'Default view switcher button must display "Vista lista"');
+  assert.ok(r1Html.includes('aria-label="Cambia vista calendario"'), 'Switcher button must have accessible aria-label');
+
+  // Render 3-day view
+  const threeDaysHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: r1Events,
+      todos: r1Todos,
+      viewMode: '3days',
+      referenceDate: refNow,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+  assert.ok(threeDaysHtml.includes('Vista 3 giorni'), 'Button must display "Vista 3 giorni"');
+  assert.ok(threeDaysHtml.includes('Lezione Algoritmi'), '3-day view must show today event');
+  assert.ok(threeDaysHtml.includes('Consegna Relazione'), '3-day view must show tomorrow todo');
+  assert.ok(!threeDaysHtml.includes('Esame Fisica'), '3-day view must filter out event on 28 Nov (+5 days)');
+
+  // Render 30-day view
+  const thirtyDaysHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: r1Events,
+      todos: r1Todos,
+      viewMode: '30days',
+      referenceDate: refNow,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+  assert.ok(thirtyDaysHtml.includes('Vista 30 giorni'), 'Button must display "Vista 30 giorni"');
+  assert.ok(thirtyDaysHtml.includes('Lezione Algoritmi'), '30-day view must show today event');
+  assert.ok(thirtyDaysHtml.includes('Esame Fisica'), '30-day view must show event on 28 Nov');
+  console.log('    ✓ 6b: Requirement R2 passed.');
+
+  // --- 6c: Requirement R3 (Interactive Editing of Events & Todos) ---
+  console.log('  Testing 6c: Requirement R3 (Interactive Editing of Events & Todos)');
+  // Check edit controls in rendered HTML
+  assert.ok(r1Html.includes('aria-label="Modifica evento"'), 'Event cards must feature accessible edit trigger');
+  assert.ok(r1Html.includes('aria-label="Modifica attività"'), 'Todo cards must feature accessible edit trigger');
+
+  // Verify UniHubExtensionPanel has update handlers and forwards them
+  const panelSource = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  assert.ok(panelSource.includes('handleUpdateEvent'), 'UniHubExtensionPanel must implement handleUpdateEvent');
+  assert.ok(panelSource.includes('handleUpdateTodo'), 'UniHubExtensionPanel must implement handleUpdateTodo');
+  assert.ok(panelSource.includes('onUpdateEvent={handleUpdateEvent}'), 'Panel must forward onUpdateEvent to calendar');
+  assert.ok(panelSource.includes('onUpdateTodo={handleUpdateTodo}'), 'Panel must forward onUpdateTodo to calendar');
+
+  // Verify edit modals in UnifiedCalendarView
+  assert.ok(calendarSource.includes('Modifica Evento'), 'Calendar source must contain event edit modal title');
+  assert.ok(calendarSource.includes('Modifica Attività'), 'Calendar source must contain todo edit modal title');
+  assert.ok(calendarSource.includes('handleSaveEditEvent'), 'Calendar source must handle event edit saving');
+  assert.ok(calendarSource.includes('handleSaveEditTodo'), 'Calendar source must handle todo edit saving');
+  assert.ok(calendarSource.includes('e.stopPropagation()'), 'Button clicks must prevent propagation to avoid conflict');
+
+  console.log('    ✓ 6c: Requirement R3 passed.');
+  console.log('  ✓ Test 6 passed.');
+}
+
+// Test 7: Column-based Hour-Axis Calendar Grid Views (3-Day and 30-Day)
+console.log('Test 7: Column-based Hour-Axis Calendar Grid Views (3-Day and 30-Day)');
+{
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const { UnifiedCalendarView } = await import('../src/components/UniHubExtension/UnifiedCalendarView');
+
+  // Today reference date: 2026-11-23
+  const todayRef = new Date(2026, 10, 23, 10, 0, 0);
+
+  const gridEvents: CalendarEvent[] = [
+    {
+      id: 'grid-today-1',
+      title: 'Lezione Basi di Dati',
+      course: 'Informatica 1',
+      start: new Date(2026, 10, 23, 12, 30).toISOString(),
+      end: new Date(2026, 10, 23, 14, 30).toISOString(),
+      location: 'Aula C2',
+      category: 'lezione',
+      source: 'unihub'
+    },
+    {
+      id: 'grid-tomorrow-1',
+      title: 'Ricevimento Prof. Rossi',
+      course: 'Analisi Matematica',
+      start: new Date(2026, 10, 24, 15, 0).toISOString(),
+      end: new Date(2026, 10, 24, 16, 0).toISOString(),
+      location: 'Studio 4B',
+      category: 'ricevimento',
+      source: 'unihub'
+    },
+    {
+      id: 'grid-day20-1',
+      title: 'Appello Ingegneria del Software',
+      course: 'Ingegneria',
+      start: new Date(2026, 11, 10, 9, 0).toISOString(),
+      end: new Date(2026, 11, 10, 12, 0).toISOString(),
+      location: 'Aula Magna',
+      category: 'esame',
+      source: 'unihub'
+    }
+  ];
+
+  const gridTodos: TodoItem[] = [
+    {
+      id: 'grid-todo-1',
+      text: 'Consegna Eserciziario',
+      course: 'Informatica 1',
+      dueDate: new Date(2026, 10, 23, 18, 0).toISOString(),
+      priority: 'alta',
+      completed: false,
+      createdAt: new Date().toISOString()
+    }
+  ];
+
+  // 7a: 3-day mode verification
+  console.log('  Testing 7a: 3-day column view with hour axis');
+  const threeDaysGridHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: gridEvents,
+      todos: gridTodos,
+      viewMode: '3days',
+      referenceDate: todayRef,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+
+  // 1. Must render hour axis markings
+  assert.ok(threeDaysGridHtml.includes('08:00'), '3-day grid must display 08:00 hour slot');
+  assert.ok(threeDaysGridHtml.includes('12:00'), '3-day grid must display 12:00 hour slot');
+  assert.ok(threeDaysGridHtml.includes('15:00'), '3-day grid must display 15:00 hour slot');
+  assert.ok(threeDaysGridHtml.includes('20:00'), '3-day grid must display 20:00 hour slot');
+  assert.ok(threeDaysGridHtml.includes('Ora'), '3-day grid header must feature "Ora" column');
+
+  // 2. Must render 3 day columns with headers: Oggi, Domani, and day 2
+  assert.ok(threeDaysGridHtml.includes('Oggi'), '3-day grid must render Day 0 (Oggi) header');
+  assert.ok(threeDaysGridHtml.includes('Domani'), '3-day grid must render Day 1 (Domani) header');
+  assert.ok(threeDaysGridHtml.includes('mer 25') || threeDaysGridHtml.includes('25 nov'), '3-day grid must render Day 2 header');
+
+  // 3. Events positioned in their day columns
+  assert.ok(threeDaysGridHtml.includes('Lezione Basi di Dati'), '3-day grid must render today event');
+  assert.ok(threeDaysGridHtml.includes('Ricevimento Prof. Rossi'), '3-day grid must render tomorrow event');
+  assert.ok(threeDaysGridHtml.includes('Consegna Eserciziario'), '3-day grid must render today todo');
+  assert.ok(!threeDaysGridHtml.includes('Appello Ingegneria del Software'), '3-day grid must exclude event outside 3 days');
+
+  // 4. Accessibility and click to edit controls in 3-day grid
+  assert.ok(threeDaysGridHtml.includes('aria-label="Modifica evento"'), '3-day grid events must feature accessible edit button');
+  assert.ok(threeDaysGridHtml.includes('aria-label="Modifica attività"'), '3-day grid todos must feature accessible edit button');
+  assert.ok(threeDaysGridHtml.includes('role="button"'), '3-day grid items must feature role="button"');
+  console.log('    ✓ 7a: 3-day column view passed.');
+
+  // 7b: 30-day mode verification
+  console.log('  Testing 7b: 30-day column view with day columns and hour axis');
+  const thirtyDaysGridHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: gridEvents,
+      todos: gridTodos,
+      viewMode: '30days',
+      referenceDate: todayRef,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+
+  // 1. Must render hour axis markings and day columns
+  assert.ok(thirtyDaysGridHtml.includes('08:00'), '30-day grid must display 08:00 hour slot');
+  assert.ok(thirtyDaysGridHtml.includes('12:00'), '30-day grid must display 12:00 hour slot');
+  assert.ok(thirtyDaysGridHtml.includes('Oggi'), '30-day grid must display Oggi header');
+  assert.ok(thirtyDaysGridHtml.includes('Domani'), '30-day grid must display Domani header');
+
+  // 2. Day 17 event (10 Dec) must appear in 30-day view
+  assert.ok(thirtyDaysGridHtml.includes('Appello Ingegneria del Software'), '30-day grid must render 10 Dec event');
+  assert.ok(thirtyDaysGridHtml.includes('Lezione Basi di Dati'), '30-day grid must render today event');
+
+  // 3. Accessibility controls
+  assert.ok(thirtyDaysGridHtml.includes('aria-label="Modifica evento"'), '30-day grid events must feature accessible edit button');
+  assert.ok(thirtyDaysGridHtml.includes('aria-label="Modifica attività"'), '30-day grid todos must feature accessible edit button');
+  console.log('    ✓ 7b: 30-day column view passed.');
+
+  // 7c: Window boundary precision and malformed date handling
+  console.log('  Testing 7c: Window boundary precision and malformed date handling');
+  // 1. 3-day mode window boundaries: Day 0, Day 1, Day 2 included; Day 3 excluded
+  const day0Iso = new Date(2026, 10, 23, 10, 0).toISOString();
+  const day1Iso = new Date(2026, 10, 24, 14, 0).toISOString();
+  const day2Iso = new Date(2026, 10, 25, 23, 59).toISOString();
+  const day3Iso = new Date(2026, 10, 26, 0, 1).toISOString();
+
+  assert.strictEqual(isWithinCalendarViewWindow(day0Iso, '3days', todayRef), true, '3-day mode includes Day 0 (today)');
+  assert.strictEqual(isWithinCalendarViewWindow(day1Iso, '3days', todayRef), true, '3-day mode includes Day 1 (tomorrow)');
+  assert.strictEqual(isWithinCalendarViewWindow(day2Iso, '3days', todayRef), true, '3-day mode includes Day 2');
+  assert.strictEqual(isWithinCalendarViewWindow(day3Iso, '3days', todayRef), false, '3-day mode excludes Day 3');
+
+  // Verify that an event on Day 3 is neither counted in the header nor rendered in the grid
+  const day3GhostEvent: CalendarEvent = {
+    id: 'ghost-day-3',
+    title: 'Evento Giorno 3 Fuori Finestra',
+    course: 'Fisica',
+    start: day3Iso,
+    end: new Date(2026, 10, 26, 2, 0).toISOString(),
+    category: 'lezione',
+    source: 'unihub'
+  };
+
+  const threeDaysBoundaryHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: [day3GhostEvent],
+      todos: [],
+      viewMode: '3days',
+      referenceDate: todayRef,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+  assert.ok(!threeDaysBoundaryHtml.includes('Evento Giorno 3 Fuori Finestra'), '3-day grid must not render Day 3 event');
+  assert.ok(threeDaysBoundaryHtml.includes('Calendario Accademico (<!-- -->0<!-- -->)') || threeDaysBoundaryHtml.includes('Calendario Accademico (0)'), 'Header count must be 0 for Day 3 event');
+
+  // 2. 30-day mode window boundaries: Day 0..29 included; Day 30 excluded
+  for (let i = 0; i < 30; i++) {
+    const dayIso = new Date(2026, 10, 23 + i, 12, 0).toISOString();
+    assert.strictEqual(isWithinCalendarViewWindow(dayIso, '30days', todayRef), true, `30-day mode includes Day ${i}`);
+  }
+  const day30Iso = new Date(2026, 10, 23 + 30, 0, 1).toISOString(); // 31st calendar day
+  assert.strictEqual(isWithinCalendarViewWindow(day30Iso, '30days', todayRef), false, '30-day mode excludes Day 30');
+
+  const day30GhostEvent: CalendarEvent = {
+    id: 'ghost-day-30',
+    title: 'Evento Giorno 30 Fuori Finestra',
+    course: 'Fisica',
+    start: day30Iso,
+    end: new Date(2026, 10, 23 + 30, 2, 0).toISOString(),
+    category: 'lezione',
+    source: 'unihub'
+  };
+
+  const thirtyDaysBoundaryHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: [day30GhostEvent],
+      todos: [],
+      viewMode: '30days',
+      referenceDate: todayRef,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+  assert.ok(!thirtyDaysBoundaryHtml.includes('Evento Giorno 30 Fuori Finestra'), '30-day grid must not render Day 30 event');
+  assert.ok(thirtyDaysBoundaryHtml.includes('Calendario Accademico (<!-- -->0<!-- -->)') || thirtyDaysBoundaryHtml.includes('Calendario Accademico (0)'), 'Header count must be 0 for Day 30 event');
+
+  // 3. Malformed todo date strings render in "Tutto il giorno"
+  const malformedTodo: TodoItem = {
+    id: 'malformed-todo-1',
+    text: 'Compilare Piano di Studi',
+    course: 'Segreteria',
+    dueDate: 'non-un-iso-valido',
+    priority: 'alta',
+    completed: false,
+    createdAt: new Date().toISOString()
+  };
+
+  const malformedTodoHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: [],
+      todos: [malformedTodo],
+      viewMode: '3days',
+      referenceDate: todayRef,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {},
+      onUpdateTodo: () => {}
+    })
+  );
+
+  assert.ok(malformedTodoHtml.includes('Tutto il giorno'), 'Grid must display "Tutto il giorno" row for malformed dueDate todo');
+  assert.ok(malformedTodoHtml.includes('Compilare Piano di Studi'), 'Grid must render malformed dueDate todo');
+  assert.ok(malformedTodoHtml.includes('aria-label="Modifica attività"'), 'Malformed todo must feature accessible edit button');
+  console.log('    ✓ 7c: Window boundary precision and malformed date handling passed.');
+
+  console.log('  ✓ Test 7 passed.');
 }
 
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

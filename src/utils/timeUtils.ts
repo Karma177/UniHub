@@ -256,24 +256,28 @@ export function getUrgencyTheme(
 export function getPriorityFlagStyle(theme: UrgencyTheme): {
   badgeClass: string;
   flagIconClass: string;
+  alertIconClass: string;
 } {
   switch (theme) {
     case 'critical':
       return {
         badgeClass: 'bg-rose-100 text-rose-950 border-rose-300',
-        flagIconClass: 'fill-rose-700 text-rose-700'
+        flagIconClass: 'fill-rose-700 text-rose-700',
+        alertIconClass: 'text-rose-700'
       };
     case 'today':
       return {
         badgeClass: 'bg-amber-100 text-amber-950 border-amber-300',
-        flagIconClass: 'fill-amber-600 text-amber-600'
+        flagIconClass: 'fill-amber-600 text-amber-600',
+        alertIconClass: 'text-amber-600'
       };
     case 'neutral':
     case 'past':
     default:
       return {
         badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
-        flagIconClass: 'fill-slate-600 text-slate-600'
+        flagIconClass: 'fill-slate-600 text-slate-600',
+        alertIconClass: 'text-slate-600'
       };
   }
 }

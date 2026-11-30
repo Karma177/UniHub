@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { TodoItem, PriorityLevel } from '../../types';
 import { formatRelativeAcademicTime, formatEventDateTimeHeader, getUrgencyTheme, getPriorityFlagStyle, formatIsoToItalianDateTime, parseItalianDateTimeInput } from '../../utils/timeUtils';
-import { CheckSquare, Square, Plus, Trash2, ListTodo, ChevronDown, Pencil, BookOpen, Flag } from 'lucide-react';
+import { CheckSquare, Square, Plus, Trash2, ListTodo, ChevronDown, Pencil, BookOpen, Flag, AlertTriangle } from 'lucide-react';
 
 interface TodoListViewProps {
   todos: TodoItem[];
@@ -388,13 +388,17 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                           </span>
                         )}
 
-                        {/* Flag URGENTE / IMPORTANTE matching event deadline color */}
+                        {/* Flag URGENTE (AlertTriangle) / IMPORTANTE (Flag) matching event deadline color */}
                         {flagLabel && !todo.completed && (
                           <span
                             className={`inline-flex items-center gap-1 text-[10px] font-bold border px-1.5 py-0.5 rounded ${flagStyle.badgeClass}`}
                             title={`Priorità: ${flagLabel}`}
                           >
-                            <Flag size={10} className={flagStyle.flagIconClass} aria-hidden="true" />
+                            {todo.priority === 'alta' ? (
+                              <AlertTriangle size={11} className={flagStyle.alertIconClass} aria-hidden="true" />
+                            ) : (
+                              <Flag size={10} className={flagStyle.flagIconClass} aria-hidden="true" />
+                            )}
                             <span>{flagLabel}</span>
                           </span>
                         )}

@@ -16,7 +16,7 @@ import {
   parseItalianDateTimeInput,
   parseItalianDateToYyyyMmDd
 } from '../../utils/timeUtils';
-import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, GraduationCap, Clock, Users, FileCheck } from 'lucide-react';
+import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, AlertTriangle, GraduationCap, Clock, Users, FileCheck } from 'lucide-react';
 
 export type { CalendarViewMode };
 
@@ -953,13 +953,17 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                             </span>
                           )}
 
-                          {/* Flag URGENTE / IMPORTANTE matching event deadline color */}
+                          {/* Flag URGENTE (AlertTriangle) / IMPORTANTE (Flag) matching event deadline color */}
                           {flagLabel && !todo.completed && (
                             <span
                               className={`inline-flex items-center gap-1 text-[10px] font-bold border px-1.5 py-0.5 rounded ${flagStyle.badgeClass}`}
                               title={`Priorità: ${flagLabel}`}
                             >
-                              <Flag size={10} className={flagStyle.flagIconClass} aria-hidden="true" />
+                              {todo.priority === 'alta' ? (
+                                <AlertTriangle size={11} className={flagStyle.alertIconClass} aria-hidden="true" />
+                              ) : (
+                                <Flag size={10} className={flagStyle.flagIconClass} aria-hidden="true" />
+                              )}
                               <span>{flagLabel}</span>
                             </span>
                           )}

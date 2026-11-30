@@ -1070,6 +1070,8 @@ console.log('Test 10: Complete Refactor Verification');
   // Scadenza > 3gg (neutro): i flag sono neutri (slate)
   const flagStyleFuture = getPriorityFlagStyle(uFuture.theme);
   assert.ok(flagStyleFuture.badgeClass.includes('border-slate-'), 'Deadline >3gg flag must be neutral slate');
+  assert.ok(flagStyle1Day.alertIconClass.includes('text-rose-700'), 'AlertTriangle icon class must be red for <=1gg');
+  assert.ok(flagStyle3Days.alertIconClass.includes('text-amber-600'), 'AlertTriangle icon class must be amber for <=3gg');
 
   // Calendar Event Header format tests
   const { formatCalendarEventHeader } = await import('../src/utils/timeUtils');

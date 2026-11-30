@@ -179,19 +179,27 @@ export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> 
 
   const baseUrl = getApiBaseUrl();
   try {
-    const formattedEvents = payload.events?.map((ev: any) => ({
-      id: String(ev.id || ''),
-      title: String(ev.title || ev.text || 'Evento'),
-      startDate: String(ev.startDate || ev.start || new Date().toISOString()),
-      endDate: ev.endDate || ev.end || null,
-      category: String(ev.category || 'altro'),
-      source: String(ev.source || 'unihub'),
-      sourceId: ev.sourceId || ev.source_id || null,
-      location: ev.location || null,
-      description: ev.description || null,
-      allDay: Boolean(ev.allDay),
-      syncedWithGoogle: Boolean(ev.syncedWithGoogle || ev.syncToGoogle)
-    }));
+    const formattedEvents = payload.events?.map((ev: any) => {
+      // Preserva rigorosamente data e ora originale dell'evento
+      const startIso = ev.start !== undefined ? ev.start : (ev.startDate !== undefined ? ev.startDate : (ev.start_date !== undefined ? ev.start_date : null));
+      const endIso = ev.end !== undefined ? ev.end : (ev.endDate !== undefined ? ev.endDate : (ev.end_date !== undefined ? ev.end_date : null));
+      return {
+        id: String(ev.id || ''),
+        title: String(ev.title || ev.text || 'Evento'),
+        course: ev.course || null,
+        start: startIso,
+        startDate: startIso,
+        end: endIso,
+        endDate: endIso,
+        category: String(ev.category || 'altro'),
+        source: String(ev.source || 'unihub'),
+        sourceId: ev.sourceId || ev.source_id || null,
+        location: ev.location || null,
+        description: ev.description || null,
+        allDay: Boolean(ev.allDay),
+        syncedWithGoogle: Boolean(ev.syncedWithGoogle || ev.syncToGoogle)
+      };
+    });
 
     const formattedTodos = payload.todos?.map((td: any) => ({
       id: String(td.id || ''),

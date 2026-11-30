@@ -245,8 +245,9 @@ export class DatabaseManager {
       events: events.map(e => ({
         id: e.id,
         title: e.title,
-        start: e.start_date,
-        startDate: e.start_date,
+        course: (e as any).course || undefined,
+        start: e.start_date || null,
+        startDate: e.start_date || null,
         end: e.end_date || undefined,
         endDate: e.end_date || undefined,
         category: e.category,
@@ -322,8 +323,8 @@ export class DatabaseManager {
         if (!ev) continue;
         const evId = String(ev.id || ('ev_' + Math.random().toString(36).substring(2, 9)));
         const titleVal = String(ev.title || ev.text || 'Senza titolo');
-        const startVal = String(ev.startDate || ev.start || now);
-        const endVal = ev.endDate || ev.end || null;
+        const startVal = ev.start !== undefined ? ev.start : (ev.startDate !== undefined ? ev.startDate : (ev.start_date !== undefined ? ev.start_date : null));
+        const endVal = ev.end !== undefined ? ev.end : (ev.endDate !== undefined ? ev.endDate : (ev.end_date !== undefined ? ev.end_date : null));
         const catVal = String(ev.category || 'altro');
         const srcVal = String(ev.source || 'unihub');
         const srcIdVal = ev.sourceId || ev.source_id || null;

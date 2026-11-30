@@ -1,4 +1,4 @@
-import { CalendarViewMode } from '../types';
+import { CalendarViewMode, PriorityLevel } from '../types';
 
 /**
  * Formats relative time specifically designed for students with ADHD / Time Blindness.
@@ -60,23 +60,150 @@ export function formatRelativeAcademicTime(
   return { label: `Tra ${calendarDiffDays} giorni`, urgency: 'normal' };
 }
 
+/**
+ * Standardized Calendar Event Header Formatter according to user specification:
+ * - SE <= 1gg: gg giorni - 15:30 (tra 2h)
+ * - SE <= 7gg: Tra N giorni - 15:30
+ * - SE > 7gg && <= 14gg: Prossima settimana - 15:30
+ * - SE > 14gg && <= 30gg: Questo mese - 15:30
+ * - SE > 30gg: Prossimi mesi - 15:30 (mostrato in sezione collapsable)
+ */
+export function formatCalendarEventHeader(
+  isoDateStr?: string | null,
+  now: Date = new Date()
+): {
+  label: string;
+  urgency: 'critical' | 'warning' | 'normal' | 'past';
+  calendarDays: number;
+  isFutureMonths: boolean;
+} {
+  if (!isoDateStr || isoDateStr === 'null') {
+    return { label: 'Data da definire', urgency: 'normal', calendarDays: 999, isFutureMonths: false };
+  }
+
+  const targetDate = new Date(isoDateStr);
+  if (isNaN(targetDate.getTime())) {
+    return { label: 'Data non valida', urgency: 'normal', calendarDays: 999, isFutureMonths: false };
+  }
+
+  const nowMs = now.getTime();
+  const diffMs = targetDate.getTime() - nowMs;
+  const diffMinutes = Math.round(diffMs / (60 * 1000));
+  const diffHours = Math.round(diffMs / (3600 * 1000));
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime();
+  const calendarDiffDays = Math.round((targetStart - todayStart) / (24 * 3600 * 1000));
+
+  const timeFormatted = targetDate.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+
+  // Overdue / Past
+  if (diffMs < 0) {
+    const absHours = Math.abs(diffHours);
+    const absDays = Math.abs(calendarDiffDays);
+    const timeSuffix = timeFormatted !== '00:00' ? ` - ${timeFormatted}` : '';
+    if (absHours <= 24) {
+      return {
+        label: `Scaduto da ${absHours || 1}h${timeSuffix}`,
+        urgency: 'critical',
+        calendarDays: calendarDiffDays,
+        isFutureMonths: false
+      };
+    }
+    return {
+      label: `Scaduto da ${absDays || 1} gg${timeSuffix}`,
+      urgency: 'critical',
+      calendarDays: calendarDiffDays,
+      isFutureMonths: false
+    };
+  }
+
+  // SE <= 1gg: gg giorni - 15:30 (tra 2h)
+  if (calendarDiffDays <= 1) {
+    const isToday = calendarDiffDays === 0;
+    const dayLabel = isToday ? 'Oggi' : 'Domani';
+    const countdown = diffHours > 0 ? `tra ${diffHours}h` : `tra ${Math.max(1, diffMinutes)} min`;
+    return {
+      label: `${dayLabel} - ${timeFormatted} (${countdown})`,
+      urgency: 'critical',
+      calendarDays: calendarDiffDays,
+      isFutureMonths: false
+    };
+  }
+
+  // SE <= 7gg: gg giorni - 15:30
+  if (calendarDiffDays <= 7) {
+    return {
+      label: `Tra ${calendarDiffDays} giorni - ${timeFormatted}`,
+      urgency: calendarDiffDays <= 3 ? 'warning' : 'normal',
+      calendarDays: calendarDiffDays,
+      isFutureMonths: false
+    };
+  }
+
+  // SE > 7gg && <= 14gg: Prossima settimana - 15:30
+  if (calendarDiffDays <= 14) {
+    return {
+      label: `Prossima settimana - ${timeFormatted}`,
+      urgency: 'normal',
+      calendarDays: calendarDiffDays,
+      isFutureMonths: false
+    };
+  }
+
+  // SE > 14gg && <= 30gg: Questo mese - 15:30
+  if (calendarDiffDays <= 30) {
+    return {
+      label: `Questo mese - ${timeFormatted}`,
+      urgency: 'normal',
+      calendarDays: calendarDiffDays,
+      isFutureMonths: false
+    };
+  }
+
+  // SE > 30gg: Prossimi mesi - 15:30 (mostra in menu collapsable)
+  return {
+    label: `Prossimi mesi - ${timeFormatted}`,
+    urgency: 'normal',
+    calendarDays: calendarDiffDays,
+    isFutureMonths: true
+  };
+}
+
 export type UrgencyTheme = 'critical' | 'today' | 'neutral' | 'past';
 
 /**
- * Single, unified time-based visual urgency scale conforming to WCAG AA:
- * - ROSSO ('critical'): only for events/deadlines occurring within 1 hour (<60 min) or overdue.
- * - ARANCIONE ('today'): events occurring today (>60 min away).
- * - NEUTRO ('neutral'): tomorrow, 2 days, 3 days, 5 days, or unscheduled.
+ * Single visual urgency & importance scale conforming to user specification:
+ * - ROSSO ('critical'): scadenze entro 1gg (<=24 ore o oggi o scadute) o priorità alta ('urgente')
+ * - GIALLO ('today'): scadenze entro 3gg (<=3 giorni) o priorità media ('importante')
+ * - NEUTRO ('neutral'): scadenze oltre 3gg
  */
 export function getUrgencyTheme(
   isoDateStr?: string | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  priority?: PriorityLevel
 ): {
   theme: UrgencyTheme;
   cardAccent: string;
   pillClass: string;
 } {
+  // If manual priority is alta -> ROSSO
+  if (priority === 'alta') {
+    return {
+      theme: 'critical',
+      cardAccent: 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/25',
+      pillClass: 'bg-rose-100 text-rose-950 border-rose-300'
+    };
+  }
+
   if (!isoDateStr) {
+    if (priority === 'media') {
+      return {
+        theme: 'today',
+        cardAccent: 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25',
+        pillClass: 'bg-amber-100 text-amber-950 border-amber-300'
+      };
+    }
     return {
       theme: 'neutral',
       cardAccent: 'border-slate-200 border-l-4 border-l-slate-400 bg-white',
@@ -84,8 +211,9 @@ export function getUrgencyTheme(
     };
   }
 
-  const target = new Date(isoDateStr).getTime();
-  if (isNaN(target)) {
+  const targetDate = new Date(isoDateStr);
+  const targetMs = targetDate.getTime();
+  if (isNaN(targetMs)) {
     return {
       theme: 'neutral',
       cardAccent: 'border-slate-200 border-l-4 border-l-slate-400 bg-white',
@@ -94,22 +222,23 @@ export function getUrgencyTheme(
   }
 
   const nowMs = now.getTime();
-  const diffMs = target - nowMs;
-  const diffMinutes = Math.round(diffMs / (60 * 1000));
-  const targetDate = new Date(isoDateStr);
-  const isToday = now.toDateString() === targetDate.toDateString();
+  const diffMs = targetMs - nowMs;
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime();
+  const calendarDiffDays = Math.round((targetStart - todayStart) / (24 * 3600 * 1000));
 
   // Overdue / past
   if (diffMs < 0) {
     return {
-      theme: 'past',
-      cardAccent: 'border-slate-200 border-l-4 border-l-slate-400 bg-slate-50/70',
-      pillClass: 'bg-slate-200 text-slate-900 border-slate-300'
+      theme: 'critical',
+      cardAccent: 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/20',
+      pillClass: 'bg-rose-100 text-rose-950 border-rose-300'
     };
   }
 
-  // ROSSO: Adesso / Entro 1 ora
-  if (isToday && diffMinutes <= 60) {
+  // ROSSO: Scadenze entro 1gg (oggi, o entro 24h)
+  if (calendarDiffDays <= 1) {
     return {
       theme: 'critical',
       cardAccent: 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/30',
@@ -117,8 +246,8 @@ export function getUrgencyTheme(
     };
   }
 
-  // ARANCIONE: Oggi (>1 ora)
-  if (isToday) {
+  // GIALLO: Scadenze entro 3gg (tra 2 e 3 giorni) o priorità media
+  if (calendarDiffDays <= 3 || priority === 'media') {
     return {
       theme: 'today',
       cardAccent: 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25',
@@ -126,7 +255,7 @@ export function getUrgencyTheme(
     };
   }
 
-  // NEUTRO: Tutto il resto (domani, tra 2 giorni, tra 5 giorni, ecc.)
+  // NEUTRO: oltre 3gg
   return {
     theme: 'neutral',
     cardAccent: 'border-slate-200 border-l-4 border-l-blue-600 bg-white',

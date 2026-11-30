@@ -180,7 +180,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             aria-label="Tutte le attività"
             title="Tutte"
             aria-pressed={filterState === 'all'}
-            className={`px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 ${
+            className={`px-2 py-0.5 rounded-md transition-all duration-150 hover:scale-[1.03] active:scale-95 flex items-center gap-1 ${
               filterState === 'all'
                 ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
@@ -196,7 +196,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             aria-label="Attività da fare"
             title="Da fare"
             aria-pressed={filterState === 'pending'}
-            className={`px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 ${
+            className={`px-2 py-0.5 rounded-md transition-all duration-150 hover:scale-[1.03] active:scale-95 flex items-center gap-1 ${
               filterState === 'pending'
                 ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
@@ -212,7 +212,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             aria-label="Attività completate"
             title="Fatti"
             aria-pressed={filterState === 'completed'}
-            className={`px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 ${
+            className={`px-2 py-0.5 rounded-md transition-all duration-150 hover:scale-[1.03] active:scale-95 flex items-center gap-1 ${
               filterState === 'completed'
                 ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
@@ -228,7 +228,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
           onClick={() => setShowAddForm(!showAddForm)}
           aria-label="Nuova attività"
           title="Nuova attività"
-          className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-colors shadow-2xs shrink-0"
+          className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-all duration-150 hover:scale-110 active:scale-90 shadow-2xs shrink-0"
         >
           <Plus size={15} aria-hidden="true" />
         </button>
@@ -316,7 +316,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
             const isExpanded = expandedTodoIds.has(todo.id);
 
-            const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow);
+            const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow, todo.priority);
             let cardAccent = urgencyInfo.cardAccent;
             let relPillClass = urgencyInfo.pillClass;
             if (todo.completed) {
@@ -338,7 +338,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                         e.stopPropagation();
                         onToggleTodo(todo.id);
                       }}
-                      className="mt-0.5 text-blue-700 hover:text-blue-900 transition-colors shrink-0"
+                      className="mt-0.5 text-blue-700 hover:text-blue-900 transition-all duration-150 hover:scale-115 active:scale-90 shrink-0"
                       title={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
                       aria-label={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
                     >
@@ -368,12 +368,12 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                           aria-expanded={isExpanded}
                           aria-label={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
                           title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
-                          className="flex items-center justify-center p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors shrink-0 -ml-1"
+                          className="flex items-center justify-center p-1 text-slate-500 hover:text-blue-700 hover:bg-slate-100 rounded hover:scale-115 active:scale-90 transition-all duration-150 shrink-0 -ml-1"
                         >
                           <ChevronDown
                             size={14}
                             aria-hidden="true"
-                            className={`transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                            className={`transform transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
                           />
                         </button>
 
@@ -386,13 +386,24 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                           </span>
                         )}
 
-                        {/* Separate manual priority indicator (independent from time urgency) */}
+                        {/* Flag Urgente (priorità alta - rosso) */}
                         {!todo.completed && todo.priority === 'alta' && (
                           <span
-                            className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
-                            title="Priorità alta (manuale)"
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-950 bg-rose-100 border border-rose-300 px-1.5 py-0.5 rounded"
+                            title="Priorità alta (urgente)"
                           >
-                            <Flag size={10} className="fill-rose-600 text-rose-600" aria-hidden="true" />
+                            <Flag size={10} className="fill-rose-700 text-rose-700" aria-hidden="true" />
+                            <span>Urgente</span>
+                          </span>
+                        )}
+
+                        {/* Flag Importante (priorità media - giallo) */}
+                        {!todo.completed && todo.priority === 'media' && (
+                          <span
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-950 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded"
+                            title="Priorità media (importante)"
+                          >
+                            <Flag size={10} className="fill-amber-600 text-amber-600" aria-hidden="true" />
                             <span>Importante</span>
                           </span>
                         )}
@@ -407,7 +418,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                         e.stopPropagation();
                         openEditTodo(todo);
                       }}
-                      className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-slate-100 transition-colors"
+                      className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-blue-50 hover:scale-115 active:scale-90 transition-all duration-150"
                       title="Modifica attività"
                       aria-label="Modifica attività"
                     >
@@ -419,7 +430,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                         e.stopPropagation();
                         onDeleteTodo(todo.id);
                       }}
-                      className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-slate-100 transition-colors"
+                      className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-rose-50 hover:scale-115 active:scale-90 transition-all duration-150"
                       title="Elimina attività"
                       aria-label="Elimina attività"
                     >

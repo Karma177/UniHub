@@ -784,7 +784,7 @@ console.log('Test 6: 1gg/3gg Calendar Filtering, Relative Warnings, and Interact
   assert.ok(listHtml.includes('Consegna Relazione'), 'list view must show tomorrow todo');
   assert.ok(listHtml.includes('Seminario Reti'), 'list view must show Day +2 event');
   assert.ok(listHtml.includes('Esame Fisica'), 'list view must show Day +5 event');
-  assert.ok(listHtml.includes('Oggi · tra 3h'), 'list view must show relative warning for today');
+  assert.ok(listHtml.includes('Oggi - ') && listHtml.includes('(tra 3h)'), 'list view must show standard header for today');
   assert.ok(listHtml.includes('Domani'), 'list view must show Domani relative warning');
   assert.ok(listHtml.includes('Tra 2 giorni'), 'list view must show Tra 2 giorni relative warning');
   assert.ok(listHtml.includes('Tra 5 giorni'), 'list view must show Tra 5 giorni relative warning');
@@ -1027,26 +1027,55 @@ console.log('Test 10: Complete Refactor Verification');
   const indexHtml = fs.readFileSync('index.html', 'utf-8');
   assert.ok(!indexHtml.includes('accounts.google.com/gsi/client'), 'index.html must not load remote Google Identity script violating MV3 CSP');
 
-  // 10b: Urgency Scale Verification
+  // 10b: Visual Urgency & Importance Scale Verification (<=1gg: rosso, <=3gg: giallo, >3gg: neutro)
   const refNow = new Date(2026, 10, 23, 10, 0, 0);
   const criticalDate = new Date(2026, 10, 23, 10, 45, 0).toISOString(); // +45 min (within 1 hour)
-  const todayDate = new Date(2026, 10, 23, 15, 0, 0).toISOString(); // +5 hours (today)
-  const futureDate = new Date(2026, 10, 28, 10, 0, 0).toISOString(); // +5 days
+  const todayDate = new Date(2026, 10, 23, 15, 0, 0).toISOString(); // +5 hours (today -> <=1gg -> rosso)
+  const within3DaysDate = new Date(2026, 10, 25, 10, 0, 0).toISOString(); // +2 days (<=3gg -> giallo)
+  const futureDate = new Date(2026, 10, 28, 10, 0, 0).toISOString(); // +5 days (>3gg -> neutro)
 
   const uCrit = getUrgencyTheme(criticalDate, refNow);
   const uToday = getUrgencyTheme(todayDate, refNow);
+  const u3Days = getUrgencyTheme(within3DaysDate, refNow);
   const uFuture = getUrgencyTheme(futureDate, refNow);
 
+  // <= 1gg must be red (critical)
   assert.strictEqual(uCrit.theme, 'critical', 'Event within 1 hour must have critical urgency');
   assert.ok(uCrit.cardAccent.includes('border-rose-'), 'Critical urgency must use rose accent');
-  assert.ok(uCrit.pillClass.includes('text-rose-950') && uCrit.pillClass.includes('bg-rose-100'), 'Critical urgency must use high-contrast WCAG AA rose');
+  assert.strictEqual(uToday.theme, 'critical', 'Event today (<= 1gg) must have critical (red) urgency');
+  assert.ok(uToday.cardAccent.includes('border-rose-'), 'Today urgency must use rose accent');
+  assert.ok(uToday.pillClass.includes('text-rose-950') && uToday.pillClass.includes('bg-rose-100'), 'Critical urgency must use high-contrast WCAG AA rose');
 
-  assert.strictEqual(uToday.theme, 'today', 'Event today >1 hour must have today urgency');
-  assert.ok(uToday.cardAccent.includes('border-amber-'), 'Today urgency must use amber accent');
-  assert.ok(uToday.pillClass.includes('text-amber-950') && uToday.pillClass.includes('bg-amber-100'), 'Today urgency must use high-contrast WCAG AA amber');
+  // <= 3gg must be yellow/amber
+  assert.strictEqual(u3Days.theme, 'today', 'Event within 3 days must have yellow/amber urgency');
+  assert.ok(u3Days.cardAccent.includes('border-amber-'), '3-day urgency must use amber accent');
+  assert.ok(u3Days.pillClass.includes('text-amber-950') && u3Days.pillClass.includes('bg-amber-100'), '3-day urgency must use high-contrast WCAG AA amber');
 
+  // > 3gg must be neutral
   assert.strictEqual(uFuture.theme, 'neutral', 'Event in +5 days must have neutral urgency (not red)');
   assert.ok(uFuture.pillClass.includes('text-slate-900') && uFuture.pillClass.includes('bg-slate-100'), 'Neutral urgency must use slate colors');
+
+  // Priorities: alta -> red, media -> yellow
+  const uAlta = getUrgencyTheme(futureDate, refNow, 'alta');
+  assert.strictEqual(uAlta.theme, 'critical', 'High priority must map to critical (red)');
+  const uMedia = getUrgencyTheme(futureDate, refNow, 'media');
+  assert.strictEqual(uMedia.theme, 'today', 'Medium priority must map to today (yellow)');
+
+  // Calendar Event Header format tests
+  const { formatCalendarEventHeader } = await import('../src/utils/timeUtils');
+  const hToday = formatCalendarEventHeader(todayDate, refNow);
+  assert.ok(hToday.label.includes('Oggi - 15:00 (tra 5h)'), 'Header <=1gg format: Oggi - 15:00 (tra 5h)');
+  const h3Days = formatCalendarEventHeader(within3DaysDate, refNow);
+  assert.strictEqual(h3Days.label, 'Tra 2 giorni - 10:00', 'Header <=7gg format: Tra 2 giorni - 10:00');
+  const hNextWeek = formatCalendarEventHeader(new Date(2026, 10, 30, 14, 0, 0).toISOString(), refNow); // +7 days
+  assert.strictEqual(hNextWeek.label, 'Tra 7 giorni - 14:00');
+  const h2Weeks = formatCalendarEventHeader(new Date(2026, 11, 4, 15, 30, 0).toISOString(), refNow); // +11 days
+  assert.strictEqual(h2Weeks.label, 'Prossima settimana - 15:30');
+  const hThisMonth = formatCalendarEventHeader(new Date(2026, 11, 15, 11, 0, 0).toISOString(), refNow); // +22 days
+  assert.strictEqual(hThisMonth.label, 'Questo mese - 11:00');
+  const hFutureMonths = formatCalendarEventHeader(new Date(2027, 0, 15, 9, 30, 0).toISOString(), refNow); // >30 days
+  assert.strictEqual(hFutureMonths.label, 'Prossimi mesi - 09:30');
+  assert.strictEqual(hFutureMonths.isFutureMonths, true, 'isFutureMonths must be true for events >30 days');
 
   // 10c: Italian Date Formatting & Parsing (gg-mm-aa)
   const { formatIsoToItalianDate, formatIsoToItalianDateTime, parseItalianDateTimeInput, parseItalianDateToYyyyMmDd } = await import('../src/utils/timeUtils');
@@ -1065,7 +1094,8 @@ console.log('Test 10: Complete Refactor Verification');
   assert.ok(calendarCode.includes('Personalizzata'), 'UnifiedCalendarView must provide Personalizzata option for custom end time');
   assert.ok(calendarCode.includes('timeGridScrollRef'), 'UnifiedCalendarView must feature scrollable time grid viewport with ref');
   assert.ok(calendarCode.includes('scrollTo'), 'UnifiedCalendarView must automatically scroll to current hour');
-  assert.ok(calendarCode.includes('Data (gg-mm-aa)'), 'UnifiedCalendarView must ask for date in gg-mm-aa format');
+  assert.ok(calendarCode.includes('placeholder="05-11-26"'), 'UnifiedCalendarView must ask for date in gg-mm-aa format');
+  assert.ok(calendarCode.includes('Prossimi mesi'), 'UnifiedCalendarView must feature Prossimi mesi collapsible section for >30gg');
 
   const todoCode = fs.readFileSync('src/components/UniHubExtension/TodoListView.tsx', 'utf-8');
   assert.ok(todoCode.includes('Tutti') && todoCode.includes('Da fare') && todoCode.includes('Fatti'), 'TodoListView must feature in-line segmented filter with Tutti, Da fare, Fatti');

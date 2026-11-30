@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { CalendarEvent, EventCategory, TodoItem, PriorityLevel, CalendarViewMode } from '../../types';
 import {
   formatRelativeAcademicTime,
+  formatCalendarEventHeader,
   formatEventDateTimeHeader,
   formatTimeRange,
   isWithinCalendarViewWindow,
@@ -88,6 +89,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const [showAddModal, setShowAddModal] = useState(false);
   const [addEventDetailsOpen, setAddEventDetailsOpen] = useState(false);
   const [expandedEventIds, setExpandedEventIds] = useState<Set<string>>(new Set());
+  const [showFutureMonths, setShowFutureMonths] = useState(false);
 
   // Edit Event State
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
@@ -576,7 +578,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   aria-label="Vista 1 giorno"
                   title="Vista 1 giorno (1gg)"
                   aria-pressed={listRange === '1day'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
                     listRange === '1day'
                       ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
                       : 'text-slate-700 hover:text-slate-900'
@@ -592,7 +594,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   aria-label="Vista 3 giorni"
                   title="Vista 3 giorni (3gg)"
                   aria-pressed={listRange === '3days'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
                     listRange === '3days'
                       ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
                       : 'text-slate-700 hover:text-slate-900'
@@ -608,7 +610,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   aria-label="Tutti gli eventi futuri"
                   title="Mostra tutti gli eventi e le scadenze future"
                   aria-pressed={listRange === 'all'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
                     listRange === 'all'
                       ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
                       : 'text-slate-700 hover:text-slate-900'
@@ -625,7 +627,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   aria-label="Vista 1 giorno"
                   title="Vista 1 giorno (1gg)"
                   aria-pressed={currentViewMode === '1day'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
                     currentViewMode === '1day'
                       ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
                       : 'text-slate-700 hover:text-slate-900'
@@ -641,7 +643,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   aria-label="Vista 3 giorni"
                   title="Vista 3 giorni (3gg)"
                   aria-pressed={currentViewMode === '3days'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
                     currentViewMode === '3days'
                       ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
                       : 'text-slate-700 hover:text-slate-900'
@@ -669,7 +671,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               aria-label="Vista calendario a griglia"
               title="Vista calendario a griglia oraria"
               aria-pressed={effectiveDisplayMode === 'calendar'}
-              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
                 effectiveDisplayMode === 'calendar'
                   ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
                   : 'text-slate-700 hover:text-slate-900'
@@ -688,7 +690,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               aria-label="Vista lista"
               title="Vista lista cronologica"
               aria-pressed={effectiveDisplayMode === 'list'}
-              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
                 effectiveDisplayMode === 'list'
                   ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
                   : 'text-slate-700 hover:text-slate-900'
@@ -707,7 +709,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
             onChange={(e) => setFilterCategory(e.target.value)}
             aria-label="Filtra per categoria"
             title="Filtra per categoria"
-            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600"
+            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600 transition-all duration-150 hover:border-slate-400"
           >
             <option value="all">Tutte</option>
             <option value="prova_itinere">In itinere</option>
@@ -722,7 +724,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
             onClick={() => setShowAddModal(true)}
             aria-label="Aggiungi evento"
             title="Aggiungi evento"
-            className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-colors shadow-xs"
+            className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-all duration-150 hover:scale-110 active:scale-90 shadow-xs"
           >
             <Plus size={15} aria-hidden="true" />
           </button>
@@ -738,377 +740,420 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
         ) : (
           <div className="space-y-2.5">
             {(() => {
-              let lastDayKey = '';
-              return listFeed.map((item, idx) => {
-                const dayInfo = getDayInfo(item.sortMs);
-                const isNewDay = dayInfo.key !== lastDayKey;
-                if (isNewDay) {
-                  lastDayKey = dayInfo.key;
-                }
+              const thirtyDaysMs = 30 * 24 * 3600 * 1000;
+              const regularListFeed = listFeed.filter(item => {
+                if (item.sortMs === Number.MAX_SAFE_INTEGER || isNaN(item.sortMs)) return true;
+                return (item.sortMs - todayRef.getTime()) <= thirtyDaysMs;
+              });
 
+              const futureListFeed = listFeed.filter(item => {
+                if (item.sortMs === Number.MAX_SAFE_INTEGER || isNaN(item.sortMs)) return false;
+                return (item.sortMs - todayRef.getTime()) > thirtyDaysMs;
+              });
+
+              const renderItem = (item: ListFeedItem, idx: number, showSeparator: boolean, dayLabel: string) => {
                 if (item.kind === 'event') {
                   const evt = item.event;
-                  const relTime = formatRelativeAcademicTime(evt.start, refNow);
+                  const calHeader = formatCalendarEventHeader(evt.start, refNow);
                   const dateTimeHeader = formatEventDateTimeHeader(evt.start, evt.end);
-                  const timeRange = formatTimeRange(evt.start, evt.end);
                   const urgencyInfo = getUrgencyTheme(evt.start, refNow);
                   const cardAccent = urgencyInfo.cardAccent;
                   const relPillClass = urgencyInfo.pillClass;
-                  const hasProximityWarning = relTime.urgency === 'critical' || relTime.urgency === 'warning';
                   const isExpanded = expandedEventIds.has(evt.id);
 
                   return (
                     <React.Fragment key={`evt-${evt.id}`}>
-                      {isNewDay && (
+                      {showSeparator && (
                         <div
                           role="separator"
-                          aria-label={`Giorno: ${dayInfo.label}`}
+                          aria-label={`Giorno: ${dayLabel}`}
                           className={`flex items-center gap-2.5 select-none ${idx === 0 ? 'mt-0.5 mb-2' : 'mt-4 mb-2'}`}
                         >
                           <div className="h-px bg-slate-200 flex-1" />
                           <span className="text-[11px] font-bold text-slate-500 tracking-wider">
-                            {dayInfo.label}
+                            {dayLabel}
                           </span>
                           <div className="h-px bg-slate-200 flex-1" />
                         </div>
                       )}
                       <div
-                        key={evt.id}
                         className={`border ${cardAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
                       >
-                    {/* Top line: Relative Days Warning + Category badge + Edit + Delete */}
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span
-                        className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
-                      >
-                        {relTime.label}
-                      </span>
+                        {/* Top line: Header Badge (standard format) + Category badge + Edit + Delete */}
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span
+                            className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
+                          >
+                            {calHeader.label}
+                          </span>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span
-                          className={`text-[10px] font-bold border px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${getCategoryBadgeClass(
-                            evt.category
-                          )}`}
-                        >
-                          {getCategoryIcon(evt.category)}
-                          <span>{evt.category.replace('_', ' ')}</span>
-                        </span>
-                        <button
-                          type="button"
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span
+                              className={`text-[10px] font-bold border px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${getCategoryBadgeClass(
+                                evt.category
+                              )}`}
+                            >
+                              {getCategoryIcon(evt.category)}
+                              <span>{evt.category.replace('_', ' ')}</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditEvent(evt);
+                              }}
+                              className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-blue-50 hover:scale-115 active:scale-90 transition-all duration-150"
+                              title="Modifica evento"
+                              aria-label="Modifica evento"
+                            >
+                              <Pencil size={13} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteEvent(evt.id);
+                              }}
+                              className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-rose-50 hover:scale-115 active:scale-90 transition-all duration-150"
+                              title="Elimina evento"
+                              aria-label="Elimina evento"
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Event Title - Clickable & Keyboard Accessible */}
+                        <div
+                          role="button"
+                          tabIndex={0}
                           onClick={(e) => {
                             e.stopPropagation();
-                            openEditEvent(evt);
+                            toggleExpand(evt.id);
                           }}
-                          className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-slate-100 transition-colors"
-                          title="Modifica evento"
-                          aria-label="Modifica evento"
-                        >
-                          <Pencil size={13} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteEvent(evt.id);
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              toggleExpand(evt.id);
+                            }
                           }}
-                          className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-slate-100 transition-colors"
-                          title="Elimina evento"
-                          aria-label="Elimina evento"
+                          aria-expanded={isExpanded}
+                          className="font-bold text-sm text-slate-900 leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded"
+                          title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
                         >
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
+                          {evt.title}
+                        </div>
+
+                        {/* Secondary Row: Expand Toggle (NO repeating time, course inside dropdown) */}
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleExpand(evt.id);
+                            }}
+                            className="flex items-center justify-center p-1 text-slate-500 hover:text-blue-700 hover:bg-slate-100 rounded hover:scale-115 active:scale-90 transition-all duration-150 focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0 -ml-1"
+                            aria-expanded={isExpanded}
+                            aria-label={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                            title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                          >
+                            <ChevronDown
+                              size={14}
+                              aria-hidden="true"
+                              className={`transform transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+                        </div>
+
+                        {/* Collapsible Details: Extended Date + Course Name + Location + Description */}
+                        {isExpanded && (
+                          <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                              <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
+                              <span className="font-mono text-[11px] text-slate-700">
+                                {dateTimeHeader || 'Data da definire'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
+                              <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
+                              <span>
+                                {evt.course && evt.course.trim().length > 0 ? evt.course.trim() : 'Attività Accademica'}
+                              </span>
+                            </div>
+
+                            {evt.location && evt.location.trim().length > 0 ? (
+                              <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                                <MapPin size={13} className="text-rose-600 shrink-0" aria-hidden="true" />
+                                <span>
+                                  <strong className="text-slate-800">Aula / Luogo:</strong> {evt.location.trim()}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="text-xs text-slate-600 italic">Nessun luogo specificato.</div>
+                            )}
+
+                            {evt.description && evt.description.trim().length > 0 && (
+                              <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-200">
+                                {evt.description.trim()}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </div>
+                    </React.Fragment>
+                  );
+                }
 
-                    {/* Event Title - Clickable & Keyboard Accessible */}
+                const todo = item.todo;
+                const calHeader = todo.dueDate ? formatCalendarEventHeader(todo.dueDate, refNow) : null;
+                const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
+                const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow, todo.priority);
+                let todoAccent = urgencyInfo.cardAccent;
+                let relPillClass = urgencyInfo.pillClass;
+                if (todo.completed) {
+                  todoAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50 opacity-75';
+                  relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
+                }
+                const isExpanded = expandedEventIds.has(todo.id);
+
+                return (
+                  <React.Fragment key={`todo-${todo.id}`}>
+                    {showSeparator && (
+                      <div
+                        role="separator"
+                        aria-label={`Giorno: ${dayLabel}`}
+                        className={`flex items-center gap-2.5 select-none ${idx === 0 ? 'mt-0.5 mb-2' : 'mt-4 mb-2'}`}
+                      >
+                        <div className="h-px bg-slate-200 flex-1" />
+                        <span className="text-[11px] font-bold text-slate-500 tracking-wider">
+                          {dayLabel}
+                        </span>
+                        <div className="h-px bg-slate-200 flex-1" />
+                      </div>
+                    )}
                     <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleExpand(evt.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          toggleExpand(evt.id);
-                        }
-                      }}
-                      aria-expanded={isExpanded}
-                      className="font-bold text-sm text-slate-900 leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded"
-                      title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                      className={`border ${todoAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
                     >
-                      {evt.title}
-                    </div>
+                      {/* Top line: Header Countdown/Time Warning + Priority Indicators + Checkbox (Right) + Edit + Delete */}
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {todo.dueDate && calHeader ? (
+                            <span
+                              className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
+                            >
+                              {calHeader.label}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                              Attività
+                            </span>
+                          )}
 
-                    {/* Secondary Row: Expand Toggle + Compact Muted Absolute Date/Time */}
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      <button
-                        type="button"
+                          {/* Flag Urgente (priorità alta - rosso) */}
+                          {todo.priority === 'alta' && !todo.completed && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-950 bg-rose-100 border border-rose-300 px-1.5 py-0.5 rounded"
+                              title="Priorità alta (urgente)"
+                            >
+                              <Flag size={10} className="fill-rose-700 text-rose-700" aria-hidden="true" />
+                              <span>Urgente</span>
+                            </span>
+                          )}
+
+                          {/* Flag Importante (priorità media - giallo) */}
+                          {todo.priority === 'media' && !todo.completed && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-950 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded"
+                              title="Priorità media (importante)"
+                            >
+                              <Flag size={10} className="fill-amber-600 text-amber-600" aria-hidden="true" />
+                              <span>Importante</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleTodo?.(todo.id);
+                            }}
+                            className="text-blue-700 hover:text-blue-900 p-1 rounded hover:bg-blue-50 hover:scale-115 active:scale-90 transition-all duration-150 flex items-center justify-center"
+                            title={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
+                            aria-label={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
+                          >
+                            {todo.completed ? (
+                              <CheckSquare size={16} className="text-emerald-700" aria-hidden="true" />
+                            ) : (
+                              <Square size={16} className="text-slate-600 hover:text-blue-700" aria-hidden="true" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditTodo(todo);
+                            }}
+                            className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-blue-50 hover:scale-115 active:scale-90 transition-all duration-150"
+                            title="Modifica attività"
+                            aria-label="Modifica attività"
+                          >
+                            <Pencil size={13} aria-hidden="true" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteTodo?.(todo.id);
+                            }}
+                            className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-rose-50 hover:scale-115 active:scale-90 transition-all duration-150"
+                            title="Elimina attività"
+                            aria-label="Elimina attività"
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Todo Title - Clickable & Keyboard Accessible */}
+                      <div
+                        role="button"
+                        tabIndex={0}
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleExpand(evt.id);
+                          toggleExpand(todo.id);
                         }}
-                        className="flex items-center justify-center p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0 -ml-1"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleExpand(todo.id);
+                          }
+                        }}
                         aria-expanded={isExpanded}
-                        aria-label={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                        className={`font-bold text-sm leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded ${
+                          todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
+                        }`}
                         title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
                       >
+                        {todo.text}
+                      </div>
+
+                      {/* Secondary Row: Expand Toggle + Course (NO repeating time) */}
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleExpand(todo.id);
+                          }}
+                          className="flex items-center justify-center p-1 text-slate-500 hover:text-blue-700 hover:bg-slate-100 rounded hover:scale-115 active:scale-90 transition-all duration-150 focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0 -ml-1"
+                          aria-expanded={isExpanded}
+                          aria-label={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                          title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                        >
+                          <ChevronDown
+                            size={14}
+                            aria-hidden="true"
+                            className={`transform transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
+                          />
+                        </button>
+
+                        {todo.course && (
+                          <span className="text-[11px] font-semibold text-slate-700 truncate">
+                            {todo.course}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Collapsible Details */}
+                      {isExpanded && (
+                        <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
+                          {absDate && (
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                              <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
+                              <span className="font-mono text-[11px] text-slate-700">{absDate}</span>
+                            </div>
+                          )}
+
+                          {todo.course && (
+                            <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
+                              <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
+                              <span>{todo.course}</span>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditTodo(todo);
+                              }}
+                              className="text-xs text-blue-700 hover:underline font-semibold flex items-center gap-1 hover:scale-105 active:scale-95 transition-transform"
+                            >
+                              <Pencil size={11} /> Modifica attività
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </React.Fragment>
+                );
+              };
+
+              let lastDayKey = '';
+              return (
+                <>
+                  {regularListFeed.map((item, idx) => {
+                    const dayInfo = getDayInfo(item.sortMs);
+                    const isNewDay = dayInfo.key !== lastDayKey;
+                    if (isNewDay) {
+                      lastDayKey = dayInfo.key;
+                    }
+                    return renderItem(item, idx, isNewDay, dayInfo.label);
+                  })}
+
+                  {/* Collapsible Section for items > 30gg: Prossimi mesi */}
+                  {futureListFeed.length > 0 && (
+                    <div className="mt-3 pt-2 border-t border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setShowFutureMonths(!showFutureMonths)}
+                        className="w-full flex items-center justify-between p-2.5 bg-slate-50 hover:bg-slate-100 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:scale-[1.01] active:scale-[0.98] transition-all duration-150"
+                        aria-expanded={showFutureMonths}
+                        aria-label="Espandi o comprimi eventi dei prossimi mesi"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Calendar size={14} className="text-blue-700" />
+                          <span>Prossimi mesi ({futureListFeed.length})</span>
+                        </div>
                         <ChevronDown
                           size={14}
-                          aria-hidden="true"
-                          className={`transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                          className={`transform transition-transform duration-150 ${showFutureMonths ? 'rotate-180' : ''}`}
                         />
                       </button>
 
-                      {!hasProximityWarning && timeRange && (
-                        <span className="text-[11px] font-mono text-slate-500 truncate">
-                          {timeRange}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Collapsible Details: Extended Date + Course Name + Location + Description */}
-                    {isExpanded && (
-                      <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
-                        {/* Extended Date & Time moved into dropdown menu */}
-                        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                          <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
-                          <span className="font-mono text-[11px] text-slate-700">
-                            {dateTimeHeader || 'Data da definire'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
-                          <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
-                          <span>
-                            {evt.course && evt.course.trim().length > 0 ? evt.course.trim() : 'Attività Accademica'}
-                          </span>
-                        </div>
-
-                        {evt.location && evt.location.trim().length > 0 ? (
-                          <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                            <MapPin size={13} className="text-rose-600 shrink-0" aria-hidden="true" />
-                            <span>
-                              <strong className="text-slate-800">Aula / Luogo:</strong> {evt.location.trim()}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="text-xs text-slate-600 italic">Nessun luogo specificato.</div>
-                        )}
-
-                        {evt.description && evt.description.trim().length > 0 && (
-                          <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-200">
-                            {evt.description.trim()}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </React.Fragment>
-              );
-            }
-
-            const todo = item.todo;
-            const relTime = todo.dueDate ? formatRelativeAcademicTime(todo.dueDate, refNow) : null;
-            const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
-            const todoTime = todo.dueDate ? formatTimeRange(todo.dueDate) : '';
-            const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow);
-            let todoAccent = urgencyInfo.cardAccent;
-            let relPillClass = urgencyInfo.pillClass;
-            if (todo.completed) {
-              todoAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50 opacity-75';
-              relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
-            }
-            const hasProximityWarning = relTime ? (relTime.urgency === 'critical' || relTime.urgency === 'warning') : false;
-            const isExpanded = expandedEventIds.has(todo.id);
-
-            return (
-              <React.Fragment key={`todo-${todo.id}`}>
-                {isNewDay && (
-                  <div
-                    role="separator"
-                    aria-label={`Giorno: ${dayInfo.label}`}
-                    className={`flex items-center gap-2.5 select-none ${idx === 0 ? 'mt-0.5 mb-2' : 'mt-4 mb-2'}`}
-                  >
-                    <div className="h-px bg-slate-200 flex-1" />
-                    <span className="text-[11px] font-bold text-slate-500 tracking-wider">
-                      {dayInfo.label}
-                    </span>
-                    <div className="h-px bg-slate-200 flex-1" />
-                  </div>
-                )}
-                <div
-                  key={todo.id}
-                  className={`border ${todoAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
-                >
-                  {/* Top line: Relative Countdown Warning + Priority Indicator + Checkbox (Right) + Edit + Delete */}
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {relTime ? (
-                        <span
-                          className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
-                        >
-                          {relTime.label}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
-                          Attività
-                        </span>
-                      )}
-
-                      {/* Separate manual priority indicator (independent from time urgency) */}
-                      {todo.priority === 'alta' && !todo.completed && (
-                        <span
-                          className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
-                          title="Priorità alta (manuale)"
-                        >
-                          <Flag size={10} className="fill-rose-600 text-rose-600" aria-hidden="true" />
-                          <span>Importante</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      {/* Checkbox moved to the RIGHT side */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleTodo?.(todo.id);
-                        }}
-                        className="text-blue-700 hover:text-blue-900 p-1 rounded hover:bg-slate-100 transition-colors flex items-center justify-center"
-                        title={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
-                        aria-label={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
-                      >
-                        {todo.completed ? (
-                          <CheckSquare size={16} className="text-emerald-700" aria-hidden="true" />
-                        ) : (
-                          <Square size={16} className="text-slate-600 hover:text-blue-700" aria-hidden="true" />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openEditTodo(todo);
-                        }}
-                        className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-slate-100 transition-colors"
-                        title="Modifica attività"
-                        aria-label="Modifica attività"
-                      >
-                        <Pencil size={13} aria-hidden="true" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteTodo?.(todo.id);
-                        }}
-                        className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-slate-100 transition-colors"
-                        title="Elimina attività"
-                        aria-label="Elimina attività"
-                      >
-                        <Trash2 size={13} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Todo Title - Clickable & Keyboard Accessible */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleExpand(todo.id);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        toggleExpand(todo.id);
-                      }
-                    }}
-                    aria-expanded={isExpanded}
-                    className={`font-bold text-sm leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded ${
-                      todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
-                    }`}
-                    title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
-                  >
-                    {todo.text}
-                  </div>
-
-                  {/* Secondary Row: Expand Toggle + Compact Muted Absolute Date/Time + Course */}
-                  <div className="flex items-center gap-1.5 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleExpand(todo.id);
-                      }}
-                      className="flex items-center justify-center p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0 -ml-1"
-                      aria-expanded={isExpanded}
-                      aria-label={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
-                      title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
-                    >
-                      <ChevronDown
-                        size={14}
-                        aria-hidden="true"
-                        className={`transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                      />
-                    </button>
-
-                    {!hasProximityWarning && todoTime && (
-                      <span className="text-[11px] font-mono text-slate-500 truncate">
-                        {todoTime}
-                      </span>
-                    )}
-
-                    {todo.course && (
-                      <span className={`text-[11px] font-semibold text-slate-700 truncate ${!hasProximityWarning && todoTime ? 'ml-1' : ''}`}>
-                        {!hasProximityWarning && todoTime ? '· ' : ''}{todo.course}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Collapsible Details */}
-                  {isExpanded && (
-                    <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
-                      {/* Extended Date & Time inside dropdown menu */}
-                      {absDate && (
-                        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                          <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
-                          <span className="font-mono text-[11px] text-slate-700">{absDate}</span>
+                      {showFutureMonths && (
+                        <div className="mt-2.5 space-y-2.5 animate-in fade-in duration-150">
+                          {futureListFeed.map((item, idx) => {
+                            const dayInfo = getDayInfo(item.sortMs);
+                            const isNewDay = dayInfo.key !== lastDayKey;
+                            if (isNewDay) {
+                              lastDayKey = dayInfo.key;
+                            }
+                            return renderItem(item, idx, isNewDay, dayInfo.label);
+                          })}
                         </div>
                       )}
-
-                      {todo.course && (
-                        <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
-                          <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
-                          <span>{todo.course}</span>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEditTodo(todo);
-                          }}
-                          className="text-xs text-blue-700 hover:underline font-semibold flex items-center gap-1"
-                        >
-                          <Pencil size={11} /> Modifica attività
-                        </button>
-                      </div>
                     </div>
                   )}
-                </div>
-              </React.Fragment>
-            );
-          });
-        })()}
+                </>
+              );
+            })()}
           </div>
         )
       ) : (
@@ -1551,18 +1596,18 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Es. Ricevimento straordinario..."
+                  placeholder="Ricevimento straordinario..."
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data (gg-mm-aa) *</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data *</label>
                   <input
                     type="text"
                     required
-                    placeholder="es. 05-11-26"
+                    placeholder="05-11-26"
                     value={newDate}
                     onChange={(e) => setNewDate(e.target.value)}
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
@@ -1645,9 +1690,6 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                             onChange={(e) => setNewEndTime(e.target.value)}
                             className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                           />
-                          <span className="text-xs font-mono text-slate-500 shrink-0">
-                            Fine: {newEndTime || '--:--'}
-                          </span>
                         </div>
                       )}
                     </div>
@@ -1660,7 +1702,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                         type="text"
                         value={newCourse}
                         onChange={(e) => setNewCourse(e.target.value)}
-                        placeholder="Es. Basi di Dati"
+                        placeholder="Basi di Dati"
                         className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                       />
                     </div>
@@ -1686,7 +1728,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                           type="text"
                           value={newLocation}
                           onChange={(e) => setNewLocation(e.target.value)}
-                          placeholder="Es. Aula C2"
+                          placeholder="Aula C2"
                           className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                         />
                       </div>
@@ -1740,7 +1782,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="es. 05-11-26"
+                    placeholder="05-11-26"
                     value={editEventDate}
                     onChange={(e) => setEditEventDate(e.target.value)}
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
@@ -1823,9 +1865,6 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                             onChange={(e) => setEditEventEndTime(e.target.value)}
                             className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                           />
-                          <span className="text-xs font-mono text-slate-500 shrink-0">
-                            Fine: {editEventEndTime || '--:--'}
-                          </span>
                         </div>
                       )}
                     </div>
@@ -1863,7 +1902,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                           type="text"
                           value={editEventLocation}
                           onChange={(e) => setEditEventLocation(e.target.value)}
-                          placeholder="Es. Aula C2"
+                          placeholder="Aula C2"
                           className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                         />
                       </div>
@@ -1945,7 +1984,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   type="text"
                   value={editTodoCourse}
                   onChange={(e) => setEditTodoCourse(e.target.value)}
-                  placeholder="Es. Reti Logiche"
+                  placeholder="Reti Logiche"
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                 />
               </div>

@@ -15,10 +15,63 @@ import {
   INITIAL_TODOS,
   INITIAL_CLIPBOARD
 } from './data/mockData';
-import { Sparkles, Check, Info, Shield, Layers } from 'lucide-react';
+import { Sparkles, Check } from 'lucide-react';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 
-export const App: React.FC = () => {
+export const MOBILE_BREAKPOINT_PX = 768;
+
+export function isMobileViewport(width: number, isStandalone = false): boolean {
+  return isStandalone || width < MOBILE_BREAKPOINT_PX;
+}
+
+export function detectMobileSidebarMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const isStandalone =
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches) ||
+    Boolean((window.navigator as { standalone?: boolean } | undefined)?.standalone);
+  return isMobileViewport(window.innerWidth, isStandalone);
+}
+
+export interface AppProps {
+  initialIsMobile?: boolean;
+}
+
+export const App: React.FC<AppProps> = ({ initialIsMobile }) => {
+  const [isMobileLayout, setIsMobileLayout] = useState<boolean>(() =>
+    initialIsMobile !== undefined ? initialIsMobile : detectMobileSidebarMode()
+  );
+
+  useEffect(() => {
+    if (initialIsMobile !== undefined) {
+      setIsMobileLayout(initialIsMobile);
+      return;
+    }
+    if (typeof window === 'undefined') return;
+
+    const updateLayoutMode = () => {
+      setIsMobileLayout(detectMobileSidebarMode());
+    };
+
+    updateLayoutMode();
+    window.addEventListener('resize', updateLayoutMode);
+
+    const mobileMq = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)')
+      : null;
+    const standaloneMq = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(display-mode: standalone)')
+      : null;
+
+    mobileMq?.addEventListener?.('change', updateLayoutMode);
+    standaloneMq?.addEventListener?.('change', updateLayoutMode);
+
+    return () => {
+      window.removeEventListener('resize', updateLayoutMode);
+      mobileMq?.removeEventListener?.('change', updateLayoutMode);
+      standaloneMq?.removeEventListener?.('change', updateLayoutMode);
+    };
+  }, [initialIsMobile]);
   // Browser simulator state
   const [activeTab, setActiveTab] = useState<PortalTabId>('moodle');
   const [customText, setCustomText] = useState<string>(`AVVISO DOCENTE:
@@ -91,7 +144,11 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
   });
 
   const [geminiApiKey, setGeminiApiKey] = useState<string>(() => {
-    return localStorage.getItem('unihub_gemini_key') || '';
+    try {
+      return typeof localStorage !== 'undefined' ? (localStorage.getItem('unihub_gemini_key') || '') : '';
+    } catch {
+      return '';
+    }
   });
 
   // Scanner state
@@ -312,8 +369,48 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
     n => n.portal !== 'Alice' && n.portal !== 'Valutami' && !n.isRead
   ).length;
 
+  if (isMobileLayout) {
+    return (
+      <div
+        data-layout-mode="mobile-sidebar"
+        className="w-full h-[100dvh] min-h-[100dvh] flex flex-col bg-white text-slate-800 font-sans overflow-hidden select-none"
+      >
+        <main className="flex-1 w-full h-full min-w-0 min-h-0 flex flex-col overflow-hidden">
+          <UniHubExtensionPanel
+            events={events}
+            setEvents={setEvents}
+            notifications={notifications}
+            setNotifications={setNotifications}
+            todos={todos}
+            setTodos={setTodos}
+            snippets={snippets}
+            setSnippets={setSnippets}
+            sources={sources}
+            setSources={setSources}
+            isScanning={isScanning}
+            onScanRequest={handleScanRequest}
+            scanResult={scanResult}
+            setScanResult={setScanResult}
+            geminiApiKey={geminiApiKey}
+            setGeminiApiKey={setGeminiApiKey}
+            onToastMessage={showToast}
+            onClosePanel={undefined}
+            onTogglePopout={undefined}
+          />
+        </main>
+
+        {toastMessage && (
+          <div className="fixed bottom-4 left-4 right-4 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-2xl border border-slate-700 flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-bottom-2 duration-150">
+            <Check size={14} className="text-emerald-400 shrink-0" />
+            <span className="min-w-0 break-words">{toastMessage}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="w-screen h-screen flex flex-col bg-slate-900 text-slate-800 font-sans overflow-hidden select-none">
+    <div className="w-full h-[100dvh] flex flex-col bg-slate-900 text-slate-800 font-sans overflow-hidden select-none">
       {/* Top Application Bar */}
       <header className="h-10 bg-slate-950 text-white px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
         <div className="flex items-center gap-3">
@@ -346,7 +443,7 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
       </header>
 
       {/* Main split workspace */}
-      <main className="flex-1 flex overflow-hidden p-2 gap-2 bg-slate-900">
+      <main className="flex-1 min-w-0 flex overflow-hidden p-2 gap-2 bg-slate-900">
         {/* Left: Desktop Simulated Browser */}
         <BrowserWindow
           activeTab={activeTab}
@@ -404,9 +501,9 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
 
       {/* Toast Notification Notification Pill */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-2xl border border-slate-700 flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-bottom-2 duration-150">
+        <div className="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-2xl border border-slate-700 flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-bottom-2 duration-150">
           <Check size={14} className="text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
+          <span className="min-w-0 break-words">{toastMessage}</span>
         </div>
       )}
     </div>

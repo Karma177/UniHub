@@ -318,7 +318,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       />
 
       {/* Main Screen Content Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3.5 space-y-4">
         {activeScreen === 'calendar' && (
           /* Calendar View - Independent from Notifications */
           <UnifiedCalendarView

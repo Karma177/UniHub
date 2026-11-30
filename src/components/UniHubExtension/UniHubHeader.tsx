@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useReducer, useRef } from 'react';
 import {
   Calendar,
   CheckSquare,
@@ -11,6 +11,31 @@ import {
   MoreVertical
 } from 'lucide-react';
 import { CalendarSourceState } from '../../types';
+import {
+  POMODORO_DEFAULT_SECONDS,
+  type PomodoroState,
+  createInitialPomodoroState,
+  startPomodoro,
+  stopPomodoro,
+  togglePomodoro,
+  tickPomodoro,
+  pomodoroReducer,
+  formatPomodoroTime,
+  getPomodoroProgress
+} from '../../utils/pomodoro';
+
+export {
+  POMODORO_DEFAULT_SECONDS,
+  type PomodoroState,
+  createInitialPomodoroState,
+  startPomodoro,
+  stopPomodoro,
+  togglePomodoro,
+  tickPomodoro,
+  pomodoroReducer,
+  formatPomodoroTime,
+  getPomodoroProgress
+};
 
 export type ExtensionView = 'calendar' | 'todos' | 'clipboard' | 'notifications';
 
@@ -26,6 +51,9 @@ interface UniHubHeaderProps {
   snippetsCount?: number;
   onTogglePopout?: () => void;
   isPopup?: boolean;
+  pomodoroState?: PomodoroState;
+  initialPomodoroState?: PomodoroState;
+  onTogglePomodoro?: () => void;
 }
 
 export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
@@ -39,10 +67,44 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
   pendingTodosCount,
   snippetsCount = 0,
   onTogglePopout,
-  isPopup = false
+  isPopup = false,
+  pomodoroState,
+  initialPomodoroState,
+  onTogglePomodoro
 }) => {
   const tabOrder: Array<'calendar' | 'todos' | 'clipboard'> = ['calendar', 'todos', 'clipboard'];
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [internalPomodoro, dispatchPomodoro] = useReducer(
+    pomodoroReducer,
+    initialPomodoroState,
+    (initial) => initial ?? createInitialPomodoroState()
+  );
+
+  useEffect(() => {
+    if (pomodoroState !== undefined || !internalPomodoro.isRunning) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      dispatchPomodoro({ type: 'TICK' });
+    }, 1000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [pomodoroState, internalPomodoro.isRunning]);
+
+  const activePomodoro = pomodoroState ?? internalPomodoro;
+  const formattedPomodoroTime = formatPomodoroTime(activePomodoro.remainingSeconds);
+  const progressPercent = getPomodoroProgress(
+    activePomodoro.remainingSeconds,
+    activePomodoro.totalSeconds
+  );
+
+  const handleTogglePomodoro = () => {
+    onTogglePomodoro?.();
+    if (pomodoroState === undefined) {
+      dispatchPomodoro({ type: 'TOGGLE' });
+    }
+  };
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -57,9 +119,9 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
   };
 
   return (
-    <div className="bg-white border-b border-slate-200 px-3 py-2 select-none space-y-2">
-      {/* Top row: Brand, SCAN Pill Button, Dedicated Notifications Bell Icon, & Sources */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="bg-white border-b border-slate-200 px-2.5 sm:px-3 py-2 select-none space-y-2">
+      {/* Top row: Brand, Centered Pomodoro Progress (when running), & Right Actions */}
+      <div className="flex items-center justify-between gap-1 sm:gap-1.5 min-w-0">
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="w-6 h-6 rounded-lg bg-blue-700 text-white flex items-center justify-center font-bold text-xs shadow-xs">
             U
@@ -67,8 +129,38 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
           <span className="font-bold text-slate-900 text-xs tracking-tight">UniHub</span>
         </div>
 
-        {/* Action icons: 2-3 visible actions (SCAN + Notifiche + Menu altro) */}
-        <div className="flex items-center gap-1.5">
+        {/* Centered Pomodoro Progress (only visible while running) */}
+        {activePomodoro.isRunning && (
+          <div
+            data-testid="pomodoro-progress"
+            role="timer"
+            aria-live="off"
+            aria-label={`Timer Pomodoro: ${formattedPomodoroTime}`}
+            className="flex-1 min-w-0 flex items-center justify-center"
+          >
+            <div className="w-full max-w-[68px] sm:max-w-[76px] bg-rose-50 border border-rose-200 rounded-lg px-1.5 py-0.5 flex flex-col items-center gap-0.5">
+              <span className="text-[11px] font-bold font-mono tabular-nums text-rose-700 leading-none whitespace-nowrap">
+                {formattedPomodoroTime}
+              </span>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progressPercent}
+                aria-label="Progresso timer Pomodoro"
+                className="w-full h-1 bg-rose-200 rounded-full overflow-hidden"
+              >
+                <div
+                  className="h-full bg-rose-600 rounded-full transition-all duration-300"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Action icons: SCAN + Notifiche + Menu altro + Pomodoro */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* 1. Compact Accessible AI Scan Button */}
           <button
             type="button"
@@ -76,7 +168,7 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
             disabled={isScanning}
             aria-label="Scansiona pagina corrente per scadenze"
             title="Scansiona pagina corrente per scadenze"
-            className="bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white font-bold text-[11px] py-1 px-2.5 rounded-lg flex items-center gap-1 shadow-xs transition-all disabled:opacity-60 tracking-wider"
+            className="bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white font-bold text-[11px] py-1 px-2 rounded-lg flex items-center gap-1 shadow-xs transition-all disabled:opacity-60 tracking-wider"
           >
             <Sparkles size={13} className={`text-blue-100 ${isScanning ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{isScanning ? 'SCAN...' : 'SCAN'}</span>
@@ -118,7 +210,7 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
             >
               <MoreVertical size={15} aria-hidden="true" />
             </summary>
-            <div className="absolute right-0 top-full mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 space-y-1 font-medium text-xs">
+            <div className="absolute right-0 top-full mt-1.5 w-52 max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 space-y-1 font-medium text-xs">
               <button
                 type="button"
                 onClick={(e) => {
@@ -170,6 +262,35 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
               )}
             </div>
           </details>
+
+          {/* 4. Circular Pomodoro Timer Toggle Button */}
+          <button
+            type="button"
+            data-testid="pomodoro-tomato-button"
+            onClick={handleTogglePomodoro}
+            aria-label={activePomodoro.isRunning ? 'Ferma timer Pomodoro' : 'Avvia timer Pomodoro'}
+            title={activePomodoro.isRunning ? 'Ferma timer Pomodoro' : 'Avvia timer Pomodoro'}
+            aria-pressed={activePomodoro.isRunning}
+            className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+              activePomodoro.isRunning
+                ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-xs ring-2 ring-rose-200'
+                : 'bg-slate-50 hover:bg-rose-50 text-rose-600 border-slate-300 hover:border-rose-300'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
+              <path
+                d="M12 6.5c-4.4 0-7.5 2.9-7.5 7 0 4.2 3.1 7.2 7.5 7.2s7.5-3 7.5-7.2c0-4.1-3.1-7-7.5-7z"
+                fill={activePomodoro.isRunning ? 'currentColor' : '#e11d48'}
+              />
+              <path
+                d="M12 6.5c0-1.6.6-2.7 1.6-3.5M12 6.8c-1.4-1.3-3.1-1.5-4.3-.9 1.2.9 2.3 1.3 4.3 1.3zm0 0c1.4-1.3 3.1-1.5 4.3-.9-1.2.9-2.3 1.3-4.3 1.3z"
+                stroke={activePomodoro.isRunning ? '#bbf7d0' : '#15803d'}
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
         </div>
       </div>
 

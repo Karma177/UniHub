@@ -264,32 +264,32 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-300 font-sans">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+      <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-300 font-sans flex flex-col max-h-[90dvh]">
         {/* Header */}
-        <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Layers size={17} className="text-blue-400" />
+        <div className="bg-slate-900 text-white px-3.5 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap gap-y-1">
+            <Layers size={17} className="text-blue-400 shrink-0" />
             <h3 className="font-bold text-sm">Gestione Fonti Calendario & AI</h3>
-            <span className="text-[10px] bg-blue-900/80 text-blue-200 border border-blue-700/60 px-2 py-0.5 rounded-full flex items-center gap-1 font-semibold">
+            <span className="text-[10px] bg-blue-900/80 text-blue-200 border border-blue-700/60 px-2 py-0.5 rounded-full flex items-center gap-1 font-semibold shrink-0 whitespace-nowrap">
               <RefreshCw size={9} className="text-blue-300" /> Auto-sync 15m
             </span>
           </div>
-          <button onClick={handleClose} className="text-slate-300 hover:text-white transition-colors" aria-label="Chiudi finestra">
+          <button type="button" onClick={handleClose} className="text-slate-300 hover:text-white transition-colors shrink-0" aria-label="Chiudi finestra">
             <X size={18} />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto text-xs">
+        <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5 flex-1 min-h-0 overflow-y-auto text-xs">
           {/* Section 1: Google Calendar Connection */}
           <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-            <div className="flex items-start justify-between gap-3 mb-2">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center shadow-2xs">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center shadow-2xs shrink-0">
                   <Calendar size={18} className="text-blue-600" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h4 className="font-bold text-slate-900">Google Calendar</h4>
                   <div className="text-xs text-slate-600">
                     Sincronizzazione in tempo reale degli eventi con Google Calendar
@@ -298,9 +298,10 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={toggleGoogle}
                 disabled={isConnectingGoogle}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-60 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 shrink-0 w-full sm:w-auto ${
                   sources.googleConnected
                     ? 'bg-emerald-100 text-emerald-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 border border-emerald-300'
                     : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
@@ -323,7 +324,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
 
             {redirectUri && !sources.googleConnected && (
               <div className="mt-2.5 p-2.5 bg-slate-100 rounded-lg border border-slate-200 text-xs space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="font-semibold text-slate-800 text-[11px]">
                     Redirect URI estensione per Google Cloud Console:
                   </span>
@@ -334,7 +335,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
                       setCopiedRedirectUri(true);
                       setTimeout(() => setCopiedRedirectUri(false), 2000);
                     }}
-                    className="text-[10px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 hover:scale-105 active:scale-95 transition-transform"
+                    className="text-[10px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 hover:scale-105 active:scale-95 transition-transform shrink-0"
                     title="Copia Redirect URI"
                   >
                     {copiedRedirectUri ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
@@ -353,7 +354,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
             {googleError && (
               <div className="mt-2 p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-start gap-2">
                 <AlertTriangle size={14} className="text-rose-600 shrink-0 mt-0.5" />
-                <div>
+                <div className="min-w-0 break-words">
                   <strong>Errore di autenticazione Google:</strong> {googleError}
                   <div className="text-[11px] text-rose-700 mt-1">
                     Se riscontri <code>redirect_uri_mismatch</code>, copia il Redirect URI sopra e incollalo negli <strong>&quot;URI di reindirizzamento autorizzati&quot;</strong> del tuo ID Client in Google Cloud Console.
@@ -364,12 +365,12 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
 
             {sources.googleConnected && (
               <div className="mt-2 pt-2 border-t border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between text-xs text-slate-700">
-                  <span className="flex items-center gap-1 font-mono">
-                    <ShieldCheck size={13} className="text-emerald-600" />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-700">
+                  <span className="flex items-center gap-1 font-mono min-w-0 break-all flex-wrap">
+                    <ShieldCheck size={13} className="text-emerald-600 shrink-0" />
                     Account: <strong>{sources.googleAccountEmail}</strong>
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
                       onClick={handleManualSyncGoogle}
@@ -398,12 +399,12 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
 
           {/* Section 2: Microsoft Teams iCal (.ics) Feeds */}
           <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center shrink-0">
                   <span className="font-bold text-indigo-700 text-xs">ICS</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h4 className="font-bold text-slate-900">Feed iCalendar (.ics) Teams</h4>
                   <div className="text-xs text-slate-600">
                     Importa orario delle lezioni ed esercitazioni sincronizzate da Microsoft Teams
@@ -412,9 +413,10 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={handleLoadDemoTeamsFeed}
                 disabled={isLoadingFeed}
-                className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold px-2.5 py-1 rounded-lg border border-indigo-200 flex items-center gap-1 transition-colors disabled:opacity-50"
+                className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold px-2.5 py-1 rounded-lg border border-indigo-200 flex items-center gap-1 transition-colors disabled:opacity-50 shrink-0 self-start sm:self-auto"
               >
                 <RefreshCw size={12} className={isLoadingFeed ? 'animate-spin' : ''} />
                 <span>Carica Demo Teams</span>
@@ -436,23 +438,25 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
                 {sources.icsFeeds.map(feed => (
                   <div
                     key={feed.id}
-                    className="bg-white border border-slate-200 rounded-lg p-2.5 flex items-center justify-between text-xs"
+                    className="bg-white border border-slate-200 rounded-lg p-2.5 flex items-center justify-between gap-2 text-xs"
                   >
-                    <div>
-                      <div className="font-semibold text-slate-800">{feed.name}</div>
-                      <div className="text-xs font-mono text-slate-600 truncate max-w-sm">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-slate-800 truncate">{feed.name}</div>
+                      <div className="text-xs font-mono text-slate-600 truncate">
                         {feed.url}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded font-mono font-medium">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded font-mono font-medium whitespace-nowrap">
                         {feed.eventCount} eventi
                       </span>
                       <button
+                        type="button"
                         onClick={() => handleRemoveFeed(feed.id)}
                         className="text-slate-500 hover:text-rose-600 p-1 transition-colors"
                         title="Rimuovi feed"
+                        aria-label="Rimuovi feed"
                       >
                         <Trash2 size={13} />
                       </button>
@@ -471,14 +475,14 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
                   placeholder="Nome feed (es. Reti Logiche)..."
                   value={newFeedName}
                   onChange={(e) => setNewFeedName(e.target.value)}
-                  className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs"
+                  className="w-full min-w-0 bg-white border border-slate-300 rounded px-2.5 py-1 text-xs"
                 />
                 <input
                   type="url"
                   placeholder="https://.../calendar.ics"
                   value={newFeedUrl}
                   onChange={(e) => setNewFeedUrl(e.target.value)}
-                  className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-mono"
+                  className="w-full min-w-0 bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-mono"
                 />
               </div>
               <button
@@ -514,9 +518,10 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
                   setTempApiKey(e.target.value);
                   setGeminiApiKey(e.target.value.trim());
                 }}
-                className="flex-1 bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                className="flex-1 min-w-0 bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
               />
               <button
+                type="button"
                 onClick={handleSaveApiKey}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-3 py-1 rounded text-xs transition-colors shrink-0"
               >
@@ -555,7 +560,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
               Scegli come deve aprirsi UniHub quando clicchi sull'icona nella barra degli strumenti del browser:
             </p>
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => handleSetLaunchMode('sidebar')}
@@ -606,7 +611,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 text-right">
+        <div className="bg-slate-50 border-t border-slate-200 px-3.5 sm:px-5 py-3 text-right shrink-0">
           <button
             onClick={handleClose}
             className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"

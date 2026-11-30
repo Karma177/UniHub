@@ -82,7 +82,7 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
   return (
     <div className="space-y-3 font-sans">
       {/* Compact Toolbar: Back + Portal Icon Filters + Mark All Read Icon */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
+      <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
         <div className="flex items-center gap-1.5">
           {onBackToCalendar && (
             <button
@@ -191,7 +191,7 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
               }`}
             >
               <div className="flex items-start justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
                   <span
                     className={`text-xs font-bold px-2 py-0.5 rounded border ${getPortalStyle(
                       item.portal
@@ -200,19 +200,19 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
                     {item.portal}
                   </span>
                   {item.course && (
-                    <span className="text-xs text-slate-700 font-bold">
+                    <span className="text-xs text-slate-700 font-bold min-w-0 break-words [overflow-wrap:anywhere]">
                       {item.course}
                     </span>
                   )}
                   {!item.isRead && (
                     <span
-                      className="w-2 h-2 rounded-full bg-blue-600"
+                      className="w-2 h-2 rounded-full bg-blue-600 shrink-0"
                       title="Nuovo avviso non letto"
                     />
                   )}
                 </div>
 
-                <span className="text-xs text-slate-600 font-mono font-medium">
+                <span className="text-xs text-slate-600 font-mono font-medium shrink-0">
                   {new Date(item.timestamp).toLocaleTimeString('it-IT', {
                     hour: '2-digit',
                     minute: '2-digit'
@@ -220,11 +220,11 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
                 </span>
               </div>
 
-              <div className="font-bold text-sm text-slate-900 mb-1.5 leading-snug">
+              <div className="font-bold text-sm text-slate-900 mb-1.5 leading-snug break-words [overflow-wrap:anywhere]">
                 {item.title}
               </div>
 
-              <p className="text-xs text-slate-700 leading-relaxed mb-3">
+              <p className="text-xs text-slate-700 leading-relaxed mb-3 break-words [overflow-wrap:anywhere]">
                 {item.excerpt}
               </p>
 

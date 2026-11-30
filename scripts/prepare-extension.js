@@ -10,9 +10,26 @@ if (fs.existsSync(distDir)) {
   const firefoxManifest = fs.readFileSync('public/manifest.firefox.json', 'utf-8');
   const chromeManifest = fs.readFileSync('public/manifest.chrome.json', 'utf-8');
 
+  // Remove stale extension output dirs before copying
+  fs.rmSync(distChromeDir, { recursive: true, force: true });
+  fs.rmSync(distFirefoxDir, { recursive: true, force: true });
+
   // Copy dist to dist-chrome and dist-firefox
   fs.cpSync(distDir, distChromeDir, { recursive: true });
   fs.cpSync(distDir, distFirefoxDir, { recursive: true });
+
+  // Strip web-only PWA files from extension bundles (keep dist/ intact)
+  const webOnlyPwaFiles = [
+    'manifest.webmanifest',
+    'sw.js',
+    path.join('icons', 'icon-192.png'),
+    path.join('icons', 'icon-512.png')
+  ];
+  for (const targetDir of [distChromeDir, distFirefoxDir]) {
+    for (const relPath of webOnlyPwaFiles) {
+      fs.rmSync(path.join(targetDir, relPath), { force: true });
+    }
+  }
 
   // Place Chrome manifest in dist-chrome
   fs.writeFileSync(path.join(distChromeDir, 'manifest.json'), chromeManifest);

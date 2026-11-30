@@ -160,7 +160,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
   return (
     <div className="space-y-3 font-sans">
       {/* Compact Header with In-line Filter (Tutti / Da fare / Fatti) & Add button */}
-      <div className="flex items-center justify-between gap-1.5 px-0.5">
+      <div className="flex items-center justify-between gap-1.5 flex-wrap px-0.5">
         <div className="flex items-center gap-1.5 shrink-0">
           <CheckSquare size={15} className="text-blue-700 shrink-0" aria-hidden="true" />
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
@@ -249,8 +249,8 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Corso</label>
               <input
                 type="text"
@@ -261,7 +261,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
               <input
                 type="text"
@@ -272,7 +272,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Priorità</label>
               <select
                 value={newPriority}
@@ -353,7 +353,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
 
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div
-                        className={`text-sm font-bold leading-snug break-words ${
+                        className={`text-sm font-bold leading-snug break-words [overflow-wrap:anywhere] ${
                           todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
                         }`}
                       >
@@ -438,12 +438,12 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                 {isExpanded && (
                   <div className="pt-2 mt-2 border-t border-slate-200/80 space-y-1 text-xs">
                     {todo.course && (
-                      <div className="flex items-center gap-1.5 font-semibold text-slate-800">
+                      <div className="flex items-center gap-1.5 font-semibold text-slate-800 min-w-0">
                         <BookOpen size={12} className="text-blue-700 shrink-0" aria-hidden="true" />
-                        <span>{todo.course}</span>
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{todo.course}</span>
                       </div>
                     )}
-                    <div className="text-[11px] font-mono text-slate-600">
+                    <div className="text-[11px] font-mono text-slate-600 break-words">
                       {absDate || 'Nessuna scadenza'}
                     </div>
                   </div>
@@ -456,8 +456,8 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
 
       {/* Click-to-Modify Edit Todo Modal */}
       {editingTodo && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300 max-h-[90dvh] overflow-y-auto">
             <h3 className="font-bold text-sm text-slate-900 mb-3">Modifica Attività</h3>
             <form onSubmit={handleSaveEditTodo} className="space-y-2.5 text-xs">
               <div>
@@ -487,7 +487,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
                   <input
                     type="text"
@@ -497,7 +497,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Priorità</label>
                   <select
                     value={editTodoPriority}

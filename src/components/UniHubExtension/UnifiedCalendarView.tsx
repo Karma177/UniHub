@@ -566,8 +566,8 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   return (
     <div className="space-y-3 font-sans">
       {/* Compact Calendar Bar: Range (1gg/3gg) - Layout (Calendario/Lista) - Category (Tutte) - Add (+) */}
-      <div className="flex items-center justify-between gap-1.5 px-0.5 select-none">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex items-center justify-between gap-1.5 flex-wrap px-0.5 select-none">
+        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           {/* Range Selector: 1gg / 3gg (e Tutti se in modalità Lista) */}
           <div
             role="group"
@@ -713,7 +713,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
             onChange={(e) => setFilterCategory(e.target.value)}
             aria-label="Filtra per categoria"
             title="Filtra per categoria"
-            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600 transition-all duration-150 hover:border-slate-400"
+            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600 transition-all duration-150 hover:border-slate-400 max-w-[120px]"
           >
             <option value="all">Tutte</option>
             <option value="prova_itinere">In itinere</option>
@@ -784,7 +784,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                         className={`border ${cardAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
                       >
                         {/* Top line: Header Badge (standard format) + Category badge + Edit + Delete */}
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap mb-1.5">
                           <span
                             className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
                           >
@@ -843,7 +843,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                             }
                           }}
                           aria-expanded={isExpanded}
-                          className="font-bold text-sm text-slate-900 leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded"
+                          className="font-bold text-sm text-slate-900 leading-snug break-words [overflow-wrap:anywhere] cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded"
                           title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
                         >
                           {evt.title}
@@ -873,23 +873,23 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                         {/* Collapsible Details: Extended Date + Course Name + Location + Description */}
                         {isExpanded && (
                           <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
-                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium min-w-0">
                               <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
-                              <span className="font-mono text-[11px] text-slate-700">
+                              <span className="font-mono text-[11px] text-slate-700 min-w-0 break-words">
                                 {dateTimeHeader || 'Data da definire'}
                               </span>
                             </div>
-                            <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold min-w-0">
                               <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
-                              <span>
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                                 {evt.course && evt.course.trim().length > 0 ? evt.course.trim() : 'Attività Accademica'}
                               </span>
                             </div>
 
                             {evt.location && evt.location.trim().length > 0 ? (
-                              <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                              <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium min-w-0">
                                 <MapPin size={13} className="text-rose-600 shrink-0" aria-hidden="true" />
-                                <span>
+                                <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                                   <strong className="text-slate-800">Aula / Luogo:</strong> {evt.location.trim()}
                                 </span>
                               </div>
@@ -898,7 +898,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                             )}
 
                             {evt.description && evt.description.trim().length > 0 && (
-                              <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-200">
+                              <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-200 break-words [overflow-wrap:anywhere]">
                                 {evt.description.trim()}
                               </p>
                             )}
@@ -942,7 +942,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                       className={`border ${todoAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
                     >
                       {/* Top line: Header Countdown/Time Warning + Priority Indicators + Checkbox (Right) + Edit + Delete */}
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap mb-1.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {todo.dueDate && calHeader ? (
                             <span
@@ -1034,7 +1034,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                           }
                         }}
                         aria-expanded={isExpanded}
-                        className={`font-bold text-sm leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded ${
+                        className={`font-bold text-sm leading-snug break-words [overflow-wrap:anywhere] cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded ${
                           todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
                         }`}
                         title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
@@ -1043,7 +1043,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                       </div>
 
                       {/* Secondary Row: Expand Toggle + Course (NO repeating time) */}
-                      <div className="flex items-center gap-1.5 pt-0.5">
+                      <div className="flex items-center gap-1.5 pt-0.5 min-w-0">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1063,7 +1063,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                         </button>
 
                         {todo.course && (
-                          <span className="text-[11px] font-semibold text-slate-700 truncate">
+                          <span className="text-[11px] font-semibold text-slate-700 truncate min-w-0 flex-1">
                             {todo.course}
                           </span>
                         )}
@@ -1073,16 +1073,16 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                       {isExpanded && (
                         <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
                           {absDate && (
-                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium min-w-0">
                               <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
-                              <span className="font-mono text-[11px] text-slate-700">{absDate}</span>
+                              <span className="font-mono text-[11px] text-slate-700 min-w-0 break-words">{absDate}</span>
                             </div>
                           )}
 
                           {todo.course && (
-                            <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold min-w-0">
                               <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
-                              <span>{todo.course}</span>
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{todo.course}</span>
                             </div>
                           )}
                           <div className="flex items-center gap-2 pt-0.5">
@@ -1582,8 +1582,8 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
       {/* Manual Add Event Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300 max-h-[90dvh] overflow-y-auto">
             <h3 className="font-bold text-sm text-slate-900 mb-3">Aggiungi Evento a UniHub</h3>
             <form onSubmit={handleCreateEvent} className="space-y-2.5 text-xs">
               <div>
@@ -1601,7 +1601,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data *</label>
                   <input
                     type="text"
@@ -1612,7 +1612,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Inizio</label>
                   <input
                     type="time"
@@ -1707,7 +1707,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Categoria</label>
                         <select
                           value={newCategory}
@@ -1721,7 +1721,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                           <option value="ricevimento">Ricevimento</option>
                         </select>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Aula / Luogo</label>
                         <input
                           type="text"
@@ -1758,8 +1758,8 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
       {/* Interactive Edit Event Modal */}
       {editingEvent && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300 max-h-[90dvh] overflow-y-auto">
             <h3 className="font-bold text-sm text-slate-900 mb-3">Modifica Evento</h3>
             <form onSubmit={handleSaveEditEvent} className="space-y-2.5 text-xs">
               <div>
@@ -1776,7 +1776,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data (gg-mm-aa) *</label>
                   <input
                     type="text"
@@ -1787,7 +1787,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Inizio</label>
                   <input
                     type="time"
@@ -1881,7 +1881,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Categoria</label>
                         <select
                           value={editEventCategory}
@@ -1895,7 +1895,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                           <option value="ricevimento">Ricevimento</option>
                         </select>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Aula / Luogo</label>
                         <input
                           type="text"
@@ -1958,8 +1958,8 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
       {/* Interactive Edit Todo Modal */}
       {editingTodo && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-4 border border-slate-300 max-h-[90dvh] overflow-y-auto">
             <h3 className="font-bold text-sm text-slate-900 mb-3">Modifica Attività</h3>
             <form onSubmit={handleSaveEditTodo} className="space-y-2.5 text-xs">
               <div>
@@ -1989,7 +1989,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
                   <input
                     type="text"
@@ -1999,7 +1999,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Priorità</label>
                   <select
                     value={editTodoPriority}

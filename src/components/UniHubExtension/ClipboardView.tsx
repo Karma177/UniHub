@@ -179,7 +179,7 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
 
         {/* Search bar + Category filter in a compact row */}
         <div className="flex items-center gap-1.5">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search
               size={13}
               className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none"
@@ -199,7 +199,7 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
             onChange={(e) => setFilterCategory(e.target.value)}
             aria-label="Filtra appunti per categoria"
             title="Filtra appunti per categoria"
-            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0"
+            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0 max-w-[135px] sm:max-w-none"
           >
             <option value="all">Tutte</option>
             <option value="Template Email">Template Email</option>
@@ -214,8 +214,8 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
       {/* Add new snippet form */}
       {showAddForm && (
         <form onSubmit={handleAddSubmit} className="bg-slate-50 border border-slate-300 rounded-xl p-3.5 space-y-2.5 text-xs shadow-2xs">
-          <div className="grid grid-cols-2 gap-2">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Etichetta *</label>
               <input
                 type="text"
@@ -311,7 +311,7 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <div className="min-w-0 flex-1 flex items-center gap-1.5">
                     {meta.icon}
-                    <span className="font-bold text-xs text-slate-900 break-words leading-snug">
+                    <span className="font-bold text-xs text-slate-900 min-w-0 break-words [overflow-wrap:anywhere] leading-snug">
                       {snip.label}
                     </span>
                   </div>
@@ -370,7 +370,7 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
 
                 {/* Text preview container */}
                 <div
-                  className={`bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed ${
+                  className={`bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-mono text-slate-800 whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed ${
                     !isExpanded ? 'line-clamp-3' : ''
                   }`}
                 >

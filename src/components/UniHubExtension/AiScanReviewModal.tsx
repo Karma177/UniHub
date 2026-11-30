@@ -253,8 +253,8 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
         } ${isPast ? 'opacity-75' : ''}`}
       >
         {/* Event Header: Checkbox + Relative Countdown Badge / Placeholder + Category */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
             <input
               type="checkbox"
               checked={isSelected}
@@ -388,8 +388,8 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     Aula / Luogo
                   </label>
@@ -485,10 +485,10 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-300 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-300 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90dvh]">
         {/* Header */}
-        <div className="bg-blue-600 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="bg-blue-600 text-white px-3.5 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2">
             <Calendar size={17} className="text-blue-100" aria-hidden="true" />
             <h3 className="font-bold text-sm">Nuovo Evento</h3>
@@ -514,7 +514,7 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
         </div>
 
         {/* Body content */}
-        <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto flex-1">
+        <div className="p-3.5 sm:p-5 space-y-4 min-h-0 overflow-y-auto flex-1">
           {/* Exact count banner when 2+ events */}
           {editableEvents.length >= 2 && (
             <div className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs font-semibold text-blue-900 flex items-center justify-between">
@@ -556,7 +556,7 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
         </div>
 
         {/* Footer actions */}
-        <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between shrink-0">
+        <div className="bg-slate-50 border-t border-slate-200 px-3.5 sm:px-5 py-3 flex items-center justify-between gap-2 flex-wrap shrink-0">
           <button
             type="button"
             onClick={onClose}

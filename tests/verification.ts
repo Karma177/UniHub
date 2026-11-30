@@ -1187,4 +1187,613 @@ console.log('Test 10: Complete Refactor Verification');
   console.log('  ✓ Test 10 passed: Complete refactor suite verified (CSP, Urgency, Duration chips, In-line filters, Clipboard, 3-Day Grid, Native OAuth, Expired Event Filtering).');
 }
 
+// Test 11: Header Pomodoro Timer (Helpers, Lifecycle, Conditional Rendering)
+console.log('Test 11: Header Pomodoro Timer (Helpers, Lifecycle, Conditional Rendering)');
+{
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const {
+    POMODORO_DEFAULT_SECONDS,
+    createInitialPomodoroState,
+    startPomodoro,
+    stopPomodoro,
+    togglePomodoro,
+    tickPomodoro,
+    pomodoroReducer,
+    formatPomodoroTime,
+    getPomodoroProgress
+  } = await import('../src/utils/pomodoro');
+  const { UniHubHeader } = await import('../src/components/UniHubExtension/UniHubHeader');
+
+  // 11a: Pure Pomodoro helper & reducer lifecycle verification
+  assert.strictEqual(POMODORO_DEFAULT_SECONDS, 1500, 'POMODORO_DEFAULT_SECONDS must be 1500 (25 minutes)');
+
+  const initial = createInitialPomodoroState();
+  assert.deepStrictEqual(initial, {
+    isRunning: false,
+    remainingSeconds: 1500,
+    totalSeconds: 1500
+  });
+
+  const started = startPomodoro();
+  assert.deepStrictEqual(started, {
+    isRunning: true,
+    remainingSeconds: 1500,
+    totalSeconds: 1500
+  });
+
+  // Stopped tick is a no-op
+  assert.deepStrictEqual(tickPomodoro(initial), initial, 'tickPomodoro must be a no-op when stopped');
+
+  // Running tick decrements by 1
+  const ticked = tickPomodoro(started);
+  assert.deepStrictEqual(ticked, {
+    isRunning: true,
+    remainingSeconds: 1499,
+    totalSeconds: 1500
+  });
+
+  // Completion at 1 -> stops at 0 remainingSeconds
+  const completed = tickPomodoro({
+    isRunning: true,
+    remainingSeconds: 1,
+    totalSeconds: 1500
+  });
+  assert.deepStrictEqual(completed, {
+    isRunning: false,
+    remainingSeconds: 0,
+    totalSeconds: 1500
+  });
+
+  // Stop & toggle
+  const stopped = stopPomodoro(1500);
+  assert.deepStrictEqual(stopped, initial);
+  assert.deepStrictEqual(togglePomodoro(initial), started, 'togglePomodoro from stopped must start');
+  assert.deepStrictEqual(togglePomodoro(ticked), initial, 'togglePomodoro from running must stop and reset');
+
+  // Reducer actions
+  const rStarted = pomodoroReducer(initial, { type: 'START' });
+  assert.deepStrictEqual(rStarted, started);
+  const rTicked = pomodoroReducer(rStarted, { type: 'TICK' });
+  assert.deepStrictEqual(rTicked, ticked);
+  const rStopped = pomodoroReducer(rTicked, { type: 'STOP' });
+  assert.deepStrictEqual(rStopped, initial);
+  const rToggledOn = pomodoroReducer(initial, { type: 'TOGGLE' });
+  assert.deepStrictEqual(rToggledOn, started);
+  const rToggledOff = pomodoroReducer(rToggledOn, { type: 'TOGGLE' });
+  assert.deepStrictEqual(rToggledOff, initial);
+
+  // Formatting & progress
+  assert.strictEqual(formatPomodoroTime(1500), '25:00');
+  assert.strictEqual(formatPomodoroTime(65), '01:05');
+  assert.strictEqual(formatPomodoroTime(0), '00:00');
+  assert.strictEqual(formatPomodoroTime(-12), '00:00');
+
+  assert.strictEqual(getPomodoroProgress(1500, 1500), 0);
+  assert.strictEqual(getPomodoroProgress(900, 1500), 40);
+  assert.strictEqual(getPomodoroProgress(750, 1500), 50);
+  assert.strictEqual(getPomodoroProgress(0, 1500), 100);
+  assert.strictEqual(getPomodoroProgress(500, 0), 0);
+
+  console.log('  ✓ 11a: Pure Pomodoro helpers, reducer, formatting, and progress passed.');
+
+  // 11b: UniHubHeader SSR conditional rendering & layout placement
+  const baseHeaderProps = {
+    activeScreen: 'calendar' as const,
+    setActiveScreen: () => {},
+    onScanRequest: () => {},
+    isScanning: false,
+    sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+    onOpenSources: () => {},
+    unreadNotificationsCount: 0,
+    pendingTodosCount: 0
+  };
+
+  // Stopped state
+  const stoppedHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, baseHeaderProps)
+  ).replace(/<!--[\s\S]*?-->/g, '');
+
+  assert.ok(stoppedHtml.includes('data-testid="pomodoro-tomato-button"'), 'Header must render Pomodoro tomato button');
+  assert.ok(stoppedHtml.includes('rounded-full'), 'Pomodoro tomato button must be circular (rounded-full)');
+  assert.ok(stoppedHtml.includes('<svg'), 'Pomodoro tomato button must include inline SVG');
+  assert.ok(stoppedHtml.includes('aria-label="Avvia timer Pomodoro"'), 'Stopped tomato button must advertise start label');
+  assert.ok(stoppedHtml.includes('aria-pressed="false"'), 'Stopped tomato button must have aria-pressed="false"');
+  assert.ok(!stoppedHtml.includes('data-testid="pomodoro-progress"'), 'Centered Pomodoro progress must NOT render when stopped');
+  assert.ok(!stoppedHtml.includes('role="progressbar"'), 'Progressbar must NOT render when stopped');
+  assert.ok(!stoppedHtml.includes('25:00'), 'Countdown 25:00 must NOT render when stopped');
+
+  // Running state (controlled prop)
+  const runningHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      ...baseHeaderProps,
+      pomodoroState: { isRunning: true, remainingSeconds: 900, totalSeconds: 1500 }
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+
+  assert.ok(runningHtml.includes('aria-label="Ferma timer Pomodoro"'), 'Running tomato button must advertise stop label');
+  assert.ok(runningHtml.includes('aria-pressed="true"'), 'Running tomato button must have aria-pressed="true"');
+  assert.ok(runningHtml.includes('data-testid="pomodoro-progress"'), 'Centered Pomodoro progress must render when running');
+  assert.ok(runningHtml.includes('15:00'), 'Running Pomodoro progress must show formatted countdown 15:00');
+  assert.ok(runningHtml.includes('role="progressbar"'), 'Running Pomodoro progress must render progressbar');
+  assert.ok(runningHtml.includes('aria-valuenow="40"'), 'Running Pomodoro progressbar must expose aria-valuenow="40"');
+  assert.ok(/width:\s*40%/.test(runningHtml), 'Running Pomodoro progress bar fill must have 40% width');
+
+  const uniHubIdx = runningHtml.indexOf('UniHub');
+  const progressIdx = runningHtml.indexOf('data-testid="pomodoro-progress"');
+  const scanIdx = runningHtml.indexOf('>SCAN<');
+  const tomatoIdx = runningHtml.indexOf('data-testid="pomodoro-tomato-button"');
+  assert.ok(
+    uniHubIdx >= 0 && progressIdx > uniHubIdx && scanIdx > progressIdx,
+    'Centered Pomodoro progress section must appear strictly between UniHub and SCAN'
+  );
+  assert.ok(
+    tomatoIdx > scanIdx,
+    'Pomodoro tomato button must appear on the right side after SCAN'
+  );
+
+  // Uncontrolled initialPomodoroState running check
+  const initialRunningHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      ...baseHeaderProps,
+      initialPomodoroState: { isRunning: true, remainingSeconds: 750, totalSeconds: 1500 }
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(initialRunningHtml.includes('12:30'), 'Uncontrolled initialPomodoroState must render countdown 12:30');
+  assert.ok(initialRunningHtml.includes('aria-valuenow="50"'), 'Uncontrolled initialPomodoroState must render 50% progress');
+
+  // Stop / reset state
+  const resetHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      ...baseHeaderProps,
+      pomodoroState: stopPomodoro(1500)
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+
+  assert.ok(!resetHtml.includes('data-testid="pomodoro-progress"'), 'Centered Pomodoro progress must disappear after stop/reset');
+  assert.ok(!resetHtml.includes('role="progressbar"'), 'Progressbar must disappear after stop/reset');
+  assert.ok(!resetHtml.includes('25:00'), 'Countdown must disappear after stop/reset');
+  assert.ok(resetHtml.includes('aria-label="Avvia timer Pomodoro"'), 'Start aria-label must be restored after stop/reset');
+
+  console.log('  ✓ 11b: UniHubHeader SSR Pomodoro conditional rendering & placement passed.');
+  console.log('  ✓ Test 11 passed.');
+}
+
+// Test 12: Installable PWA Assets, SW Guard & Extension Build Isolation
+console.log('Test 12: Installable PWA Assets, SW Guard & Extension Build Isolation');
+{
+  const path = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+
+  // 12a: Source PWA assets & PNG validation
+  assert.ok(fs.existsSync('public/manifest.webmanifest'), 'public/manifest.webmanifest must exist');
+  const pwaManifest = JSON.parse(fs.readFileSync('public/manifest.webmanifest', 'utf-8'));
+  assert.ok(typeof pwaManifest.name === 'string' && pwaManifest.name.includes('UniHub'), 'PWA manifest name must include UniHub');
+  assert.strictEqual(pwaManifest.short_name, 'UniHub', 'PWA manifest short_name must be UniHub');
+  assert.strictEqual(pwaManifest.start_url, '/', 'PWA manifest start_url must be /');
+  assert.strictEqual(pwaManifest.scope, '/', 'PWA manifest scope must be /');
+  assert.strictEqual(pwaManifest.display, 'standalone', 'PWA manifest display must be standalone');
+  assert.strictEqual(pwaManifest.theme_color, '#1d4ed8', 'PWA manifest theme_color must be #1d4ed8');
+  assert.strictEqual(pwaManifest.background_color, '#f8fafc', 'PWA manifest background_color must be #f8fafc');
+  assert.ok(Array.isArray(pwaManifest.icons), 'PWA manifest must define icons array');
+  assert.ok(
+    pwaManifest.icons.some((ic: any) => ic.sizes === '192x192' && ic.type === 'image/png' && ic.src === '/icons/icon-192.png'),
+    'PWA manifest must declare 192x192 PNG icon'
+  );
+  assert.ok(
+    pwaManifest.icons.some((ic: any) => ic.sizes === '512x512' && ic.type === 'image/png' && ic.src === '/icons/icon-512.png'),
+    'PWA manifest must declare 512x512 PNG icon'
+  );
+
+  // Preserve MV3 extension manifest.json
+  assert.ok(fs.existsSync('public/manifest.json'), 'public/manifest.json must still exist');
+  const legacyExtManifest = JSON.parse(fs.readFileSync('public/manifest.json', 'utf-8'));
+  assert.strictEqual(legacyExtManifest.manifest_version, 3, 'public/manifest.json must remain MV3');
+
+  // Validate generated 192x192 & 512x512 RGBA PNG headers
+  for (const size of [192, 512]) {
+    const iconPath = path.join('public', 'icons', `icon-${size}.png`);
+    assert.ok(fs.existsSync(iconPath), `${iconPath} must exist`);
+    const buf = fs.readFileSync(iconPath);
+    assert.strictEqual(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${iconPath} must have valid PNG signature`);
+    assert.strictEqual(buf.readUInt32BE(16), size, `${iconPath} width must be ${size}`);
+    assert.strictEqual(buf.readUInt32BE(20), size, `${iconPath} height must be ${size}`);
+    assert.strictEqual(buf[24], 8, `${iconPath} bit depth must be 8`);
+    assert.strictEqual(buf[25], 6, `${iconPath} color type must be 6 (RGBA)`);
+  }
+  console.log('  ✓ 12a: PWA manifest and 192x192 / 512x512 RGBA PNG icons verified.');
+
+  // 12b: Service Worker & Registration Guard
+  assert.ok(fs.existsSync('public/sw.js'), 'public/sw.js must exist');
+  const swCode = fs.readFileSync('public/sw.js', 'utf-8');
+  assert.ok(swCode.includes('CACHE_NAME'), 'sw.js must define CACHE_NAME');
+  assert.ok(swCode.includes("'install'") && swCode.includes('skipWaiting()'), 'sw.js must handle install and skipWaiting()');
+  assert.ok(swCode.includes("'activate'") && swCode.includes('clients.claim()'), 'sw.js must handle activate and clients.claim()');
+  assert.ok(swCode.includes("'fetch'"), 'sw.js must handle fetch events');
+  assert.ok(swCode.includes("startsWith('/api/')"), 'sw.js must bypass /api/* requests');
+  assert.ok(swCode.includes("'/sidepanel.html'"), 'sw.js must bypass /sidepanel.html');
+  assert.ok(swCode.includes("'/index.html'"), 'sw.js must provide /index.html offline fallback');
+
+  const mainTsx = fs.readFileSync('src/main.tsx', 'utf-8');
+  assert.ok(mainTsx.includes("'serviceWorker' in navigator"), 'src/main.tsx must feature-detect navigator.serviceWorker');
+  assert.ok(
+    mainTsx.includes("window.location.protocol === 'http:'") && mainTsx.includes("window.location.protocol === 'https:'"),
+    'src/main.tsx must guard SW registration strictly to http: / https: protocols'
+  );
+  assert.ok(mainTsx.includes("'/sw.js'"), 'src/main.tsx must register /sw.js');
+
+  const sidepanelTsx = fs.readFileSync('src/sidepanel.tsx', 'utf-8');
+  const extensionAppTsx = fs.readFileSync('src/ExtensionApp.tsx', 'utf-8');
+  assert.ok(!sidepanelTsx.includes('serviceWorker'), 'src/sidepanel.tsx must NOT register serviceWorker');
+  assert.ok(!extensionAppTsx.includes('serviceWorker'), 'src/ExtensionApp.tsx must NOT register serviceWorker');
+  console.log('  ✓ 12b: Service worker and protocol-guarded registration verified.');
+
+  // 12c: HTML Entrypoint Isolation
+  const indexHtml = fs.readFileSync('index.html', 'utf-8');
+  assert.ok(indexHtml.includes('manifest.webmanifest'), 'index.html must link manifest.webmanifest');
+  assert.ok(indexHtml.includes('apple-touch-icon'), 'index.html must declare apple-touch-icon');
+  assert.ok(indexHtml.includes('theme-color'), 'index.html must declare theme-color');
+  assert.ok(!indexHtml.includes('accounts.google.com/gsi/client'), 'index.html must not load accounts.google.com/gsi/client');
+
+  const sidepanelHtml = fs.readFileSync('sidepanel.html', 'utf-8');
+  assert.ok(!sidepanelHtml.includes('manifest.webmanifest'), 'sidepanel.html must NOT link PWA manifest.webmanifest');
+  assert.ok(!sidepanelHtml.includes('sw.js') && !sidepanelHtml.includes('serviceWorker'), 'sidepanel.html must NOT reference sw.js or serviceWorker');
+  console.log('  ✓ 12c: HTML entrypoint isolation verified.');
+
+  // 12d: Standalone-safe built dist/, dist-chrome/, dist-firefox/ verification
+  const expectedBuiltFiles = [
+    'dist/index.html',
+    'dist/manifest.webmanifest',
+    'dist/sw.js',
+    'dist/icons/icon-192.png',
+    'dist/icons/icon-512.png',
+    'dist-chrome/manifest.json',
+    'dist-firefox/manifest.json'
+  ];
+  const pwaSources = [
+    'index.html',
+    'public/manifest.webmanifest',
+    'public/sw.js',
+    'src/main.tsx',
+    'scripts/prepare-extension.js'
+  ];
+  let needsBuild = expectedBuiltFiles.some((f) => !fs.existsSync(f));
+  if (!needsBuild) {
+    const distIndexHtml = fs.readFileSync('dist/index.html', 'utf-8');
+    if (!distIndexHtml.includes('manifest.webmanifest')) {
+      needsBuild = true;
+    } else {
+      const distMtime = fs.statSync('dist/index.html').mtimeMs;
+      if (pwaSources.some((src) => fs.statSync(src).mtimeMs > distMtime)) {
+        needsBuild = true;
+      }
+    }
+  }
+  if (needsBuild) {
+    execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], { stdio: 'pipe' });
+    execFileSync(process.execPath, ['scripts/prepare-extension.js'], { stdio: 'pipe' });
+  }
+
+  // Verify dist/ PWA artifacts
+  const distIndex = fs.readFileSync('dist/index.html', 'utf-8');
+  assert.ok(distIndex.includes('manifest.webmanifest'), 'dist/index.html must link manifest.webmanifest');
+  assert.ok(fs.existsSync('dist/sidepanel.html'), 'dist/sidepanel.html must exist');
+  const distManifest = JSON.parse(fs.readFileSync('dist/manifest.webmanifest', 'utf-8'));
+  assert.strictEqual(distManifest.display, 'standalone', 'dist/manifest.webmanifest must have display standalone');
+  assert.ok(fs.existsSync('dist/sw.js'), 'dist/sw.js must exist');
+  assert.ok(fs.existsSync('dist/icons/icon-192.png'), 'dist/icons/icon-192.png must exist');
+  assert.ok(fs.existsSync('dist/icons/icon-512.png'), 'dist/icons/icon-512.png must exist');
+
+  // Verify dist-chrome/ & dist-firefox/ MV3 isolation
+  const distChromeManifest = JSON.parse(fs.readFileSync('dist-chrome/manifest.json', 'utf-8'));
+  const distFirefoxManifest = JSON.parse(fs.readFileSync('dist-firefox/manifest.json', 'utf-8'));
+  assert.strictEqual(distChromeManifest.manifest_version, 3, 'dist-chrome/manifest.json must be MV3');
+  assert.strictEqual(distChromeManifest.side_panel?.default_path, 'sidepanel.html', 'dist-chrome must keep side_panel');
+  assert.strictEqual(distFirefoxManifest.manifest_version, 3, 'dist-firefox/manifest.json must be MV3');
+  assert.strictEqual(distFirefoxManifest.sidebar_action?.default_panel, 'sidepanel.html', 'dist-firefox must keep sidebar_action');
+
+  for (const extDir of ['dist-chrome', 'dist-firefox']) {
+    assert.ok(fs.existsSync(path.join(extDir, 'sidepanel.html')), `${extDir}/sidepanel.html must exist`);
+    assert.ok(fs.existsSync(path.join(extDir, 'background.js')), `${extDir}/background.js must exist`);
+    assert.ok(fs.existsSync(path.join(extDir, 'content.js')), `${extDir}/content.js must exist`);
+    for (const s of [16, 32, 48, 128]) {
+      assert.ok(fs.existsSync(path.join(extDir, 'icons', `icon-${s}.png`)), `${extDir}/icons/icon-${s}.png must exist`);
+    }
+    for (const stripped of ['manifest.webmanifest', 'sw.js', path.join('icons', 'icon-192.png'), path.join('icons', 'icon-512.png')]) {
+      assert.ok(!fs.existsSync(path.join(extDir, stripped)), `${extDir} must strip web-only PWA file ${stripped}`);
+    }
+  }
+  console.log('  ✓ 12d: Built dist/ PWA artifacts and dist-chrome/dist-firefox extension isolation verified.');
+  console.log('  ✓ Test 12 passed.');
+}
+
+// Test 13: Mobile Sidebar View & Narrow-Viewport Overflow Safety
+console.log('Test 13: Mobile Sidebar View & Narrow-Viewport Overflow Safety');
+{
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const {
+    App,
+    MOBILE_BREAKPOINT_PX,
+    isMobileViewport,
+    detectMobileSidebarMode
+  } = await import('../src/App');
+  const { SourcesModal } = await import('../src/components/UniHubExtension/SourcesModal');
+  const { UniHubHeader } = await import('../src/components/UniHubExtension/UniHubHeader');
+
+  // 13a: App mobile sidebar helpers & SSR rendering
+  assert.strictEqual(MOBILE_BREAKPOINT_PX, 768, 'MOBILE_BREAKPOINT_PX must be 768');
+  assert.strictEqual(isMobileViewport(320, false), true, '320px must use mobile sidebar view');
+  assert.strictEqual(isMobileViewport(360, false), true, '360px must use mobile sidebar view');
+  assert.strictEqual(isMobileViewport(375, false), true, '375px must use mobile sidebar view');
+  assert.strictEqual(isMobileViewport(767, false), true, '767px must use mobile sidebar view');
+  assert.strictEqual(isMobileViewport(768, false), false, '768px must use desktop simulator view');
+  assert.strictEqual(isMobileViewport(1280, false), false, '1280px must use desktop simulator view');
+  assert.strictEqual(isMobileViewport(1024, true), true, 'Standalone PWA must use mobile sidebar view');
+  assert.strictEqual(detectMobileSidebarMode(), false, 'detectMobileSidebarMode must be SSR-safe when window is undefined');
+
+  const mobileAppHtml = ReactDOMServer.renderToString(
+    React.createElement(App, { initialIsMobile: true })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(mobileAppHtml.includes('data-layout-mode="mobile-sidebar"'), 'Mobile App must render data-layout-mode="mobile-sidebar"');
+  assert.ok(mobileAppHtml.includes('h-[100dvh]'), 'Mobile App must use dynamic viewport height h-[100dvh]');
+  assert.ok(mobileAppHtml.includes('aria-label="Pannello Estensione UniHub"'), 'Mobile App must render UniHubExtensionPanel');
+  assert.ok(mobileAppHtml.includes('data-testid="pomodoro-tomato-button"'), 'Mobile App header must include Pomodoro button');
+  assert.ok(mobileAppHtml.includes('>SCAN<'), 'Mobile App header must include SCAN button');
+  assert.ok(!mobileAppHtml.includes('Simulatore Browser Universitario'), 'Mobile App must NOT render desktop simulator banner');
+  assert.ok(!mobileAppHtml.includes('Sistema Operativo'), 'Mobile App must NOT render desktop status badge');
+  assert.ok(!mobileAppHtml.includes('elearning.unipi.it'), 'Mobile App must NOT render BrowserWindow simulator');
+  assert.ok(!mobileAppHtml.includes('Passa a Popup fluttuante'), 'Mobile App must omit desktop popout menu trap');
+  assert.ok(!mobileAppHtml.includes('Passa a Sidebar'), 'Mobile App must omit desktop popout toggle');
+
+  const desktopAppHtml = ReactDOMServer.renderToString(
+    React.createElement(App, { initialIsMobile: false })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(desktopAppHtml.includes('Simulatore Browser Universitario'), 'Desktop App must preserve simulator header');
+  assert.ok(desktopAppHtml.includes('Sistema Operativo'), 'Desktop App must preserve status badge');
+  assert.ok(desktopAppHtml.includes('Passa a Popup fluttuante'), 'Desktop App must preserve popout option');
+  console.log('  ✓ 13a: App mobile sidebar view & desktop preservation verified.');
+
+  // 13b: Narrow-viewport overflow & modal height checks
+  const sourcesHtml = ReactDOMServer.renderToString(
+    React.createElement(SourcesModal, {
+      sources: {
+        googleConnected: false,
+        unipiAgendaMockConnected: false,
+        icsFeeds: [
+          {
+            id: 'feed-long',
+            name: 'Corso Molto Lungo Che Deve Troncare Pulitamente Su Mobile',
+            url: 'https://teams.microsoft.com/l/calendar/very-long-feed-url-that-must-truncate-cleanly-without-overflowing-mobile/calendar.ics',
+            lastUpdated: new Date().toISOString(),
+            eventCount: 12
+          }
+        ]
+      },
+      setSources: () => {},
+      onClose: () => {},
+      onImportIcsEvents: () => {},
+      geminiApiKey: '',
+      setGeminiApiKey: () => {}
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(sourcesHtml.includes('min-w-0 flex-1'), 'SourcesModal feed wrapper must use min-w-0 flex-1');
+  assert.ok(sourcesHtml.includes('truncate'), 'SourcesModal feed URL must truncate');
+  assert.ok(!sourcesHtml.includes('truncate max-w-sm'), 'SourcesModal must NOT constrain feed URL with truncate max-w-sm');
+  assert.ok(sourcesHtml.includes('max-h-[90dvh]'), 'SourcesModal must constrain height with max-h-[90dvh]');
+  assert.ok(sourcesHtml.includes('grid-cols-1 sm:grid-cols-2'), 'SourcesModal must stack grid columns on narrow viewports');
+  assert.ok(sourcesHtml.includes('text-slate-500 hover:text-rose-600'), 'SourcesModal delete button must preserve Test 4e contrast classes');
+
+  const runningHeaderHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'calendar',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 1,
+      pendingTodosCount: 2,
+      pomodoroState: { isRunning: true, remainingSeconds: 900, totalSeconds: 1500 }
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(runningHeaderHtml.includes('min-w-0'), 'UniHubHeader must apply min-w-0 on flex row & Pomodoro wrapper');
+  assert.ok(runningHeaderHtml.includes('max-w-[calc(100vw-1.5rem)]'), 'UniHubHeader dropdown must constrain width on narrow screens');
+
+  const todoCode = fs.readFileSync('src/components/UniHubExtension/TodoListView.tsx', 'utf-8');
+  assert.ok(todoCode.includes('grid-cols-1 sm:grid-cols-3'), 'TodoListView quick-add grid must stack on narrow screens');
+  assert.ok(todoCode.includes('max-h-[90dvh]'), 'TodoListView edit modal must constrain height with max-h-[90dvh]');
+  assert.ok(
+    todoCode.includes('flex items-center gap-1.5 font-semibold text-slate-800 min-w-0') &&
+      todoCode.includes('<span className="min-w-0 break-words [overflow-wrap:anywhere]">{todo.course}</span>'),
+    'TodoListView expanded course row must include min-w-0 and [overflow-wrap:anywhere]'
+  );
+
+  const clipboardCode = fs.readFileSync('src/components/UniHubExtension/ClipboardView.tsx', 'utf-8');
+  assert.ok(clipboardCode.includes('flex-1 min-w-0'), 'ClipboardView search wrapper must include min-w-0');
+  assert.ok(clipboardCode.includes('[overflow-wrap:anywhere]') && clipboardCode.includes('break-words'), 'ClipboardView preview must wrap long unbroken strings');
+  assert.ok(
+    clipboardCode.includes('font-bold text-xs text-slate-900 min-w-0 break-words [overflow-wrap:anywhere] leading-snug'),
+    'ClipboardView snippet label span inside nested flex must include min-w-0 and [overflow-wrap:anywhere]'
+  );
+
+  const calendarCode = fs.readFileSync('src/components/UniHubExtension/UnifiedCalendarView.tsx', 'utf-8');
+  assert.ok(calendarCode.includes('flex-wrap') && calendarCode.includes('max-h-[90dvh]') && calendarCode.includes('break-words'), 'UnifiedCalendarView must prevent narrow overflow and modal clipping');
+  assert.ok(
+    calendarCode.includes('flex items-center gap-1.5 text-xs text-slate-800 font-semibold min-w-0') &&
+      calendarCode.includes('flex items-center gap-1.5 text-xs text-slate-700 font-medium min-w-0') &&
+      calendarCode.includes('<span className="min-w-0 break-words [overflow-wrap:anywhere]">') &&
+      calendarCode.includes('<span className="min-w-0 break-words [overflow-wrap:anywhere]">{todo.course}</span>') &&
+      calendarCode.includes('border border-slate-200 break-words [overflow-wrap:anywhere]'),
+    'UnifiedCalendarView expanded event and todo details must include min-w-0 and [overflow-wrap:anywhere]'
+  );
+
+  const notifCode = fs.readFileSync('src/components/UniHubExtension/UnifiedNotificationsView.tsx', 'utf-8');
+  assert.ok(notifCode.includes('flex-wrap') && notifCode.includes('min-w-0 flex-1') && notifCode.includes('break-words'), 'UnifiedNotificationsView must prevent narrow overflow');
+  assert.ok(
+    notifCode.includes('text-xs text-slate-700 font-bold min-w-0 break-words [overflow-wrap:anywhere]') &&
+      notifCode.includes('leading-snug break-words [overflow-wrap:anywhere]') &&
+      notifCode.includes('leading-relaxed mb-3 break-words [overflow-wrap:anywhere]'),
+    'UnifiedNotificationsView course, title, and excerpt must include min-w-0 / [overflow-wrap:anywhere]'
+  );
+
+  const panelCode = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  assert.ok(
+    panelCode.includes('flex-1 min-w-0 overflow-y-auto overflow-x-hidden'),
+    'UniHubExtensionPanel scrollable body must enforce min-w-0 overflow-x-hidden'
+  );
+
+  assert.ok(
+    sourcesHtml.includes('w-full min-w-0 bg-white border border-slate-300 rounded px-2.5 py-1 text-xs'),
+    'SourcesModal grid inputs must include w-full min-w-0'
+  );
+
+  // SSR checks with long unbroken URLs / course tokens across remediated views
+  const { ClipboardView } = await import('../src/components/UniHubExtension/ClipboardView');
+  const { UnifiedNotificationsView } = await import('../src/components/UniHubExtension/UnifiedNotificationsView');
+  const { TodoListView } = await import('../src/components/UniHubExtension/TodoListView');
+  const { UnifiedCalendarView } = await import('../src/components/UniHubExtension/UnifiedCalendarView');
+  const { UniHubExtensionPanel } = await import('../src/components/UniHubExtension/UniHubExtensionPanel');
+
+  const longUnbrokenToken = 'https://teams.microsoft.com/l/meetup-join/TokenMoltoLungoSenzaSpazi_1234567890abcdefghijklmnopqrstuvwxyz_ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+  const longClipboardHtml = ReactDOMServer.renderToString(
+    React.createElement(ClipboardView, {
+      snippets: [
+        {
+          id: 'clip-overflow-test',
+          label: longUnbrokenToken,
+          text: longUnbrokenToken,
+          category: 'Link Utili',
+          createdAt: new Date().toISOString()
+        }
+      ],
+      onAddSnippet: () => {},
+      onDeleteSnippet: () => {}
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(
+    longClipboardHtml.includes(`min-w-0 break-words [overflow-wrap:anywhere] leading-snug">${longUnbrokenToken}</span>`),
+    'ClipboardView SSR must render min-w-0 and [overflow-wrap:anywhere] on unbroken label span'
+  );
+
+  const longNotifHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedNotificationsView, {
+      notifications: [
+        {
+          id: 'notif-overflow-test',
+          portal: 'Teams',
+          course: `CorsoSenzaSpazi_${longUnbrokenToken}`,
+          title: `TitoloSenzaSpazi_${longUnbrokenToken}`,
+          excerpt: `EstrattoSenzaSpazi_${longUnbrokenToken}`,
+          timestamp: new Date().toISOString(),
+          isRead: false
+        }
+      ],
+      onMarkAsRead: () => {},
+      onMarkAllAsRead: () => {},
+      onCreateTodoFromNotification: () => {},
+      onAddEventFromNotification: () => {},
+      onCopyExcerpt: () => {}
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(
+    longNotifHtml.includes(`min-w-0 break-words [overflow-wrap:anywhere]">CorsoSenzaSpazi_${longUnbrokenToken}</span>`),
+    'UnifiedNotificationsView SSR must render min-w-0 and [overflow-wrap:anywhere] on unbroken course span'
+  );
+  assert.ok(
+    longNotifHtml.includes(`break-words [overflow-wrap:anywhere]">TitoloSenzaSpazi_${longUnbrokenToken}</div>`) &&
+      longNotifHtml.includes(`break-words [overflow-wrap:anywhere]">EstrattoSenzaSpazi_${longUnbrokenToken}</p>`),
+    'UnifiedNotificationsView SSR must render [overflow-wrap:anywhere] on title and excerpt'
+  );
+
+  const longTodoHtml = ReactDOMServer.renderToString(
+    React.createElement(TodoListView, {
+      todos: [
+        {
+          id: 'todo-overflow-test',
+          text: longUnbrokenToken,
+          course: longUnbrokenToken,
+          dueDate: new Date(2026, 10, 28, 12, 0).toISOString(),
+          priority: 'alta',
+          completed: false,
+          createdAt: new Date().toISOString()
+        }
+      ],
+      referenceDate: new Date(2026, 10, 23, 10, 0),
+      onToggleTodo: () => {},
+      onAddTodo: () => {},
+      onDeleteTodo: () => {},
+      onUpdateTodo: () => {}
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(
+    longTodoHtml.includes('break-words [overflow-wrap:anywhere] text-slate-900'),
+    'TodoListView SSR must wrap unbroken todo.text with [overflow-wrap:anywhere]'
+  );
+
+  const longCalHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: [
+        {
+          id: 'evt-overflow-test',
+          title: longUnbrokenToken,
+          course: longUnbrokenToken,
+          start: new Date(2026, 10, 28, 12, 0).toISOString(),
+          location: longUnbrokenToken,
+          description: longUnbrokenToken,
+          category: 'lezione',
+          source: 'unihub'
+        }
+      ],
+      todos: [],
+      viewMode: 'list',
+      referenceDate: new Date(2026, 10, 23, 10, 0),
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(
+    longCalHtml.includes(`break-words [overflow-wrap:anywhere] cursor-pointer`),
+    'UnifiedCalendarView SSR must wrap unbroken event titles with [overflow-wrap:anywhere]'
+  );
+
+  const panelOverflowHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubExtensionPanel, {
+      events: [],
+      setEvents: () => {},
+      notifications: [],
+      setNotifications: () => {},
+      todos: [],
+      setTodos: () => {},
+      snippets: [],
+      setSnippets: () => {},
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      setSources: () => {},
+      isScanning: false,
+      onScanRequest: () => {},
+      scanResult: null,
+      setScanResult: () => {},
+      geminiApiKey: '',
+      setGeminiApiKey: () => {},
+      onToastMessage: () => {}
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(
+    panelOverflowHtml.includes('flex-1 min-w-0 overflow-y-auto overflow-x-hidden'),
+    'UniHubExtensionPanel SSR must render min-w-0 overflow-x-hidden on main scrollable container'
+  );
+
+  const aiModalCode = fs.readFileSync('src/components/UniHubExtension/AiScanReviewModal.tsx', 'utf-8');
+  assert.ok(aiModalCode.includes('max-h-[90dvh]') && aiModalCode.includes('grid-cols-1 sm:grid-cols-2'), 'AiScanReviewModal must constrain modal height and stack fields on narrow screens');
+
+  const indexCss = fs.readFileSync('src/index.css', 'utf-8');
+  assert.ok(indexCss.includes('overflow-x: hidden'), 'src/index.css must include overflow-x: hidden in base');
+  assert.ok(indexCss.includes('385px !important'), 'src/index.css must preserve 385px .extension-popup rules');
+
+  const extAppCode = fs.readFileSync('src/ExtensionApp.tsx', 'utf-8');
+  assert.ok(extAppCode.includes('extension-popup') && extAppCode.includes('isLoadedRef'), 'src/ExtensionApp.tsx must preserve extension-popup and isLoadedRef guards');
+
+  console.log('  ✓ 13b: Narrow-viewport overflow & modal height safety verified across components.');
+  console.log('  ✓ Test 13 passed.');
+}
+
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

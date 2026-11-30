@@ -81,8 +81,28 @@ export interface GoogleAuthResult {
   name?: string;
 }
 
+export function getExtensionOAuthRedirectUri(): string | null {
+  const identityApi =
+    typeof chrome !== 'undefined' && chrome.identity
+      ? chrome.identity
+      : typeof browser !== 'undefined' && (browser as any).identity
+      ? (browser as any).identity
+      : null;
+
+  if (identityApi && typeof identityApi.getRedirectURL === 'function') {
+    try {
+      return identityApi.getRedirectURL();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /**
- * Trigger OAuth 2.0 popup via Google Identity Services
+ * Trigger OAuth 2.0 popup:
+ * - Native Manifest V3 flow via chrome.identity.launchWebAuthFlow (no external remote scripts)
+ * - Web/localhost fallback via Google Identity Services
  */
 export async function connectGoogleCalendar(): Promise<GoogleAuthResult> {
   const clientId = getGoogleClientId();
@@ -90,6 +110,81 @@ export async function connectGoogleCalendar(): Promise<GoogleAuthResult> {
     throw new Error('Nessun Google Client ID configurato. Verifica il valore di VITE_GOOGLE_CLIENT_ID in .env');
   }
 
+  const isExtensionEnv =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'chrome-extension:' ||
+      window.location.protocol === 'moz-extension:');
+
+  const identityApi =
+    typeof chrome !== 'undefined' && chrome.identity
+      ? chrome.identity
+      : typeof browser !== 'undefined' && (browser as any).identity
+      ? (browser as any).identity
+      : null;
+
+  // 1. Native Manifest V3 OAuth flow for extensions
+  if (isExtensionEnv && identityApi && typeof identityApi.launchWebAuthFlow === 'function') {
+    const redirectUri = identityApi.getRedirectURL();
+    console.log('[Google OAuth Native MV3] Extension redirect URI:', redirectUri);
+
+    const scope = encodeURIComponent('https://www.googleapis.com/auth/calendar.events email profile');
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
+      clientId
+    )}&response_type=token&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scope}&prompt=consent`;
+
+    const responseUrl = await new Promise<string>((resolve, reject) => {
+      identityApi.launchWebAuthFlow(
+        { url: authUrl, interactive: true },
+        (redirectUrl: string | undefined) => {
+          if (typeof chrome !== 'undefined' && chrome.runtime?.lastError) {
+            const err = chrome.runtime.lastError.message || 'Accesso annullato o non riuscito';
+            return reject(new Error(`${err} (Redirect URI: ${redirectUri})`));
+          }
+          if (!redirectUrl) {
+            return reject(new Error(`Nessun URL di ritorno ricevuto da Google (Redirect URI: ${redirectUri})`));
+          }
+          resolve(redirectUrl);
+        }
+      );
+    });
+
+    let accessToken: string | null = null;
+    try {
+      const urlObj = new URL(responseUrl);
+      const hash = urlObj.hash ? urlObj.hash.substring(1) : '';
+      const params = new URLSearchParams(hash || urlObj.search);
+      accessToken = params.get('access_token');
+      if (!accessToken) {
+        const error = params.get('error') || 'Access token non trovato nel redirect';
+        throw new Error(`Autorizzazione Google fallita: ${error}`);
+      }
+    } catch (e: any) {
+      throw new Error(`Errore autorizzazione Google: ${e.message}`);
+    }
+
+    let email = 'account.google@gmail.com';
+    let name = 'Utente Google';
+    try {
+      const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      if (userRes.ok) {
+        const profile = await userRes.json();
+        email = profile.email || email;
+        name = profile.name || name;
+      }
+    } catch (profileErr) {
+      console.warn('[Google OAuth Native MV3] Impossibile recuperare il profilo:', profileErr);
+    }
+
+    return {
+      accessToken,
+      email,
+      name
+    };
+  }
+
+  // 2. Localhost / standard browser fallback
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   console.log('[Google OAuth] Origine browser rilevata:', currentOrigin);
 

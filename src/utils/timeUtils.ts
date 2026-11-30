@@ -466,6 +466,27 @@ export function isWithinCalendarViewWindow(dateIso?: string | null, viewMode: Ca
   return target >= todayStart && target <= windowEnd;
 }
 
+/**
+ * Checks whether an event has already expired (past its end time, or past its start time if no end time)
+ */
+export function isEventExpired(
+  event: { start?: string | null; end?: string | null },
+  now: Date = new Date()
+): boolean {
+  if (!event.start) return false;
+  const startMs = new Date(event.start).getTime();
+  if (isNaN(startMs)) return false;
+
+  if (event.end) {
+    const endMs = new Date(event.end).getTime();
+    if (!isNaN(endMs)) {
+      return endMs < now.getTime();
+    }
+  }
+
+  return startMs < now.getTime();
+}
+
 export interface CalendarDayColumn {
   date: Date;
   isoDateStr: string;

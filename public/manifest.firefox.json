@@ -31,7 +31,8 @@
     "storage",
     "activeTab",
     "scripting",
-    "alarms"
+    "alarms",
+    "identity"
   ],
   "host_permissions": [
     "http://localhost:3001/*",

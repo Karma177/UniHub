@@ -1123,7 +1123,68 @@ console.log('Test 10: Complete Refactor Verification');
   assert.ok(aiScanCode.includes('Data Inizio (gg-mm-aa)'), 'AiScanReviewModal must feature Data Inizio in gg-mm-aa format');
   assert.ok(!aiScanCode.includes('{formatItalianDateTime(evt.start)}'), 'AiScanReviewModal must NOT repeat date in header row above input field');
 
-  console.log('  ✓ Test 10 passed: Complete refactor suite verified (CSP, Urgency, Duration chips, In-line filters, Clipboard, 3-Day Grid).');
+  // 10e: Native Extension OAuth & Expired Event Filtering in List View
+  const { isEventExpired } = await import('../src/utils/timeUtils');
+  const nowForExp = new Date(2026, 10, 30, 13, 14, 0); // 13:14
+  assert.strictEqual(
+    isEventExpired({ start: '2026-11-30T04:09:00', end: '2026-11-30T06:09:00' }, nowForExp),
+    true,
+    'Event finished in morning must be expired'
+  );
+  assert.strictEqual(
+    isEventExpired({ start: '2026-11-30T15:30:00' }, nowForExp),
+    false,
+    'Event in future today must not be expired'
+  );
+  assert.strictEqual(
+    isEventExpired({ start: '2026-11-30T12:30:00', end: '2026-11-30T14:30:00' }, nowForExp),
+    false,
+    'Ongoing event must not be expired'
+  );
+
+  // SSR test: UnifiedCalendarView in list mode excludes expired events
+  const React = (await import('react')).default;
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const { UnifiedCalendarView } = await import('../src/components/UniHubExtension/UnifiedCalendarView');
+  const mixedEvents = [
+    {
+      id: 'exp1',
+      title: 'Lezione Basi di Dati (Scaduta)',
+      start: '2026-11-30T04:09:00',
+      end: '2026-11-30T06:09:00',
+      category: 'lezione' as const
+    },
+    {
+      id: 'fut1',
+      title: 'Esercitazione Futura',
+      start: '2026-11-30T15:30:00',
+      end: '2026-11-30T17:30:00',
+      category: 'lezione' as const
+    }
+  ];
+  const listRenderHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      events: mixedEvents,
+      viewMode: 'list',
+      referenceDate: nowForExp,
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
+    })
+  );
+  assert.ok(!listRenderHtml.includes('Lezione Basi di Dati (Scaduta)'), 'Expired event must NOT be shown in list view');
+  assert.ok(listRenderHtml.includes('Esercitazione Futura'), 'Upcoming event must be shown in list view');
+
+  // Verify manifest permissions for native OAuth
+  const chromeManifestJson = JSON.parse(fs.readFileSync('public/manifest.chrome.json', 'utf-8'));
+  const firefoxManifestJson = JSON.parse(fs.readFileSync('public/manifest.firefox.json', 'utf-8'));
+  assert.ok(chromeManifestJson.permissions.includes('identity'), 'Chrome manifest must include identity permission');
+  assert.ok(firefoxManifestJson.permissions.includes('identity'), 'Firefox manifest must include identity permission');
+
+  const gcalCode = fs.readFileSync('src/utils/googleCalendar.ts', 'utf-8');
+  assert.ok(gcalCode.includes('launchWebAuthFlow'), 'googleCalendar.ts must implement launchWebAuthFlow');
+  assert.ok(gcalCode.includes('getExtensionOAuthRedirectUri'), 'googleCalendar.ts must export getExtensionOAuthRedirectUri');
+
+  console.log('  ✓ Test 10 passed: Complete refactor suite verified (CSP, Urgency, Duration chips, In-line filters, Clipboard, 3-Day Grid, Native OAuth, Expired Event Filtering).');
 }
 
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

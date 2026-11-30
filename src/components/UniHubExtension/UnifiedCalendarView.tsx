@@ -11,6 +11,7 @@ import {
   getHourSlots,
   getUrgencyTheme,
   getPriorityFlagStyle,
+  isEventExpired,
   formatIsoToItalianDate,
   formatIsoToItalianDateTime,
   parseItalianDateTimeInput,
@@ -513,10 +514,12 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const listFeed: ListFeedItem[] =
     effectiveDisplayMode === 'list'
       ? [
-          ...filteredEvents.map((event): ListFeedItem => {
-            const ms = event.start ? new Date(event.start).getTime() : Number.MAX_SAFE_INTEGER;
-            return { kind: 'event', sortMs: isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms, event };
-          }),
+          ...filteredEvents
+            .filter((event) => !isEventExpired(event, refNow))
+            .map((event): ListFeedItem => {
+              const ms = event.start ? new Date(event.start).getTime() : Number.MAX_SAFE_INTEGER;
+              return { kind: 'event', sortMs: isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms, event };
+            }),
           ...filteredTodos.map((todo): ListFeedItem => {
             const ms = todo.dueDate ? new Date(todo.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
             return { kind: 'todo', sortMs: isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms, todo };

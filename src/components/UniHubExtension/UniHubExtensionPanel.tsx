@@ -6,6 +6,7 @@ import { TodoListView } from './TodoListView';
 import { ClipboardView } from './ClipboardView';
 import { SourcesModal } from './SourcesModal';
 import { AiScanReviewModal } from './AiScanReviewModal';
+import { syncEventToGoogleCalendar } from '../../utils/googleCalendar';
 import {
   CalendarEvent,
   UnifiedNotification,
@@ -34,6 +35,8 @@ interface UniHubExtensionPanelProps {
   setGeminiApiKey: (key: string) => void;
   onToastMessage: (msg: string) => void;
   onClosePanel?: () => void;
+  onTogglePopout?: () => void;
+  isPopup?: boolean;
 }
 
 export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
@@ -54,7 +57,9 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   geminiApiKey,
   setGeminiApiKey,
   onToastMessage,
-  onClosePanel
+  onClosePanel,
+  onTogglePopout,
+  isPopup = false
 }) => {
   const [activeScreen, setActiveScreen] = useState<ExtensionView>('calendar');
   const [showSourcesModal, setShowSourcesModal] = useState(false);
@@ -173,6 +178,20 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     onToastMessage(`${importedEvents.length} lezioni sincronizzate da ${feedName}.`);
   };
 
+  // Google Calendar import from real OAuth API
+  const handleImportGoogleEvents = (newGoogleEvents: CalendarEvent[]) => {
+    setEvents(prev => {
+      const nonGoogle = prev.filter(e => e.source !== 'google');
+      return [...newGoogleEvents, ...nonGoogle];
+    });
+    onToastMessage(`Sincronizzati ${newGoogleEvents.length} eventi dal tuo Google Calendar!`);
+  };
+
+  const handleDisconnectGoogle = () => {
+    setEvents(prev => prev.filter(e => e.source !== 'google'));
+    onToastMessage('Account Google scollegato ed eventi rimossi dal calendario.');
+  };
+
   // AI Scan confirmation modal handler
   const handleConfirmAiEvents = async (
     eventsToAdd: Omit<CalendarEvent, 'id' | 'source'>[],
@@ -188,29 +207,95 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     setEvents(prev => [...createdList, ...prev]);
 
     if (syncToGoogle) {
-      try {
-        await fetch('/api/google/sync-event', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            event: createdList[0],
-            userEmail: sources.googleAccountEmail || 'studente.unipi@gmail.com'
-          })
-        });
-        onToastMessage(`Aggiunti ${createdList.length} eventi a UniHub e Google Calendar!`);
-      } catch {
-        onToastMessage(`Aggiunti ${createdList.length} eventi al calendario UniHub.`);
+      if (sources.googleAccessToken) {
+        try {
+          for (const ev of createdList) {
+            await syncEventToGoogleCalendar(ev, sources.googleAccessToken);
+          }
+          onToastMessage(
+            `Aggiunti ${createdList.length} eventi a UniHub e sincronizzati sul tuo Google Calendar reale!`
+          );
+        } catch (err: any) {
+          console.error('[Google Calendar Sync Error]', err);
+          onToastMessage(
+            `Aggiunti ${createdList.length} eventi al calendario UniHub (Errore Google: ${err.message})`
+          );
+        }
+      } else {
+        try {
+          await fetch('/api/google/sync-event', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              event: createdList[0],
+              userEmail: sources.googleAccountEmail || 'studente.unipi@gmail.com'
+            })
+          });
+          onToastMessage(`Aggiunti ${createdList.length} eventi a UniHub e Google Calendar!`);
+        } catch {
+          onToastMessage(`Aggiunti ${createdList.length} eventi al calendario UniHub.`);
+        }
       }
     } else {
-      onToastMessage(`Aggiunti ${createdList.length} eventi al calendario UniHub!`);
+      onToastMessage(
+        createdList.length === 1
+          ? `Aggiunto "${createdList[0].title}" al calendario UniHub!`
+          : `Aggiunti ${createdList.length} eventi al calendario UniHub!`
+      );
     }
 
     setScanResult(null);
     setActiveScreen('calendar');
   };
 
+  const handleImportSingleAiEvent = async (
+    eventToAdd: Omit<CalendarEvent, 'id' | 'source'>,
+    syncToGoogle: boolean
+  ) => {
+    const created: CalendarEvent = {
+      ...eventToAdd,
+      id: 'ai-' + Math.random().toString(36).substring(2, 9),
+      source: 'ai_scan',
+      syncToGoogle
+    };
+
+    setEvents(prev => [created, ...prev]);
+
+    if (syncToGoogle) {
+      if (sources.googleAccessToken) {
+        try {
+          await syncEventToGoogleCalendar(created, sources.googleAccessToken);
+          onToastMessage(
+            `"${created.title}" aggiunto a UniHub e sincronizzato con Google Calendar!`
+          );
+        } catch (err: any) {
+          console.error('[Google Calendar Sync Error]', err);
+          onToastMessage(
+            `"${created.title}" aggiunto a UniHub (Errore Google: ${err.message})`
+          );
+        }
+      } else {
+        try {
+          await fetch('/api/google/sync-event', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              event: created,
+              userEmail: sources.googleAccountEmail || 'studente.unipi@gmail.com'
+            })
+          });
+          onToastMessage(`"${created.title}" aggiunto a UniHub e Google Calendar!`);
+        } catch {
+          onToastMessage(`"${created.title}" aggiunto al calendario UniHub!`);
+        }
+      }
+    } else {
+      onToastMessage(`"${created.title}" aggiunto al calendario UniHub!`);
+    }
+  };
+
   return (
-    <aside aria-label="Pannello Estensione UniHub" className="w-full md:w-[410px] xl:w-[450px] h-full flex flex-col bg-white border-l border-slate-300 shadow-xl overflow-hidden font-sans">
+    <aside aria-label="Pannello Estensione UniHub" className="w-full h-full flex flex-col bg-white overflow-hidden font-sans">
       {/* Extension Header */}
       <UniHubHeader
         activeScreen={activeScreen}
@@ -221,6 +306,9 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         onOpenSources={() => setShowSourcesModal(true)}
         unreadNotificationsCount={unreadNotificationsCount}
         pendingTodosCount={pendingTodosCount}
+        snippetsCount={snippets.length}
+        onTogglePopout={onTogglePopout}
+        isPopup={isPopup}
       />
 
       {/* Main Screen Content Body */}
@@ -228,6 +316,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         {activeScreen === 'calendar' && (
           /* Calendar View - Independent from Notifications */
           <UnifiedCalendarView
+            defaultDisplayMode="list"
             events={events}
             onAddEvent={handleAddEvent}
             onDeleteEvent={handleDeleteEvent}
@@ -253,24 +342,24 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         )}
 
         {activeScreen === 'todos' && (
-          /* To-Do List & Clipboard View */
-          <>
-            <TodoListView
-              todos={todos}
-              onToggleTodo={handleToggleTodo}
-              onAddTodo={handleAddTodo}
-              onDeleteTodo={handleDeleteTodo}
-            />
+          /* Dedicated To-Do List View */
+          <TodoListView
+            todos={todos}
+            onToggleTodo={handleToggleTodo}
+            onAddTodo={handleAddTodo}
+            onDeleteTodo={handleDeleteTodo}
+            onUpdateTodo={handleUpdateTodo}
+          />
+        )}
 
-            <div className="border-t border-slate-200 my-4" />
-
-            <ClipboardView
-              snippets={snippets}
-              onAddSnippet={handleAddSnippet}
-              onDeleteSnippet={handleDeleteSnippet}
-              onCopySuccessToast={(txt) => onToastMessage('Copiato negli appunti!')}
-            />
-          </>
+        {activeScreen === 'clipboard' && (
+          /* Dedicated Clipboard View */
+          <ClipboardView
+            snippets={snippets}
+            onAddSnippet={handleAddSnippet}
+            onDeleteSnippet={handleDeleteSnippet}
+            onCopySuccessToast={(txt) => onToastMessage('Copiato negli appunti!')}
+          />
         )}
       </div>
 
@@ -281,6 +370,8 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           setSources={setSources}
           onClose={() => setShowSourcesModal(false)}
           onImportIcsEvents={handleImportIcsEvents}
+          onImportGoogleEvents={handleImportGoogleEvents}
+          onDisconnectGoogle={handleDisconnectGoogle}
           geminiApiKey={geminiApiKey}
           setGeminiApiKey={setGeminiApiKey}
         />
@@ -294,7 +385,11 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           engineUsed={scanResult.engineUsed}
           isGoogleConnected={sources.googleConnected}
           onConfirmEvents={handleConfirmAiEvents}
-          onClose={() => setScanResult(null)}
+          onImportSingleEvent={handleImportSingleAiEvent}
+          onClose={() => {
+            setScanResult(null);
+            setActiveScreen('calendar');
+          }}
         />
       )}
     </aside>

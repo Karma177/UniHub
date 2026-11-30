@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
-import { CalendarEvent, EventCategory, TodoItem, PriorityLevel, CalendarViewMode, CalendarSectionKey } from '../../types';
+import { CalendarEvent, EventCategory, TodoItem, PriorityLevel, CalendarViewMode } from '../../types';
 import {
   formatRelativeAcademicTime,
   formatEventDateTimeHeader,
   formatTimeRange,
-  getCalendarSection,
   isWithinCalendarViewWindow,
   getCalendarDayColumns,
   isSameDay,
   getHourSlots
 } from '../../utils/timeUtils';
-import { Plus, Trash2, Calendar, MapPin, ChevronDown, Clock, Pencil, CheckSquare, Square } from 'lucide-react';
+import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen } from 'lucide-react';
 
 export type { CalendarViewMode };
 
@@ -26,14 +25,8 @@ export interface UnifiedCalendarViewProps {
   viewMode?: CalendarViewMode;
   onViewModeChange?: (mode: CalendarViewMode) => void;
   referenceDate?: Date;
+  defaultDisplayMode?: 'calendar' | 'list';
 }
-
-const SECTIONS: { id: CalendarSectionKey; label: string; key: string }[] = [
-  { id: 'oggi', label: 'Oggi', key: 'oggi' },
-  { id: 'domani', label: 'Domani', key: 'domani' },
-  { id: 'entro_7gg', label: 'Entro 7gg', key: 'entro 7gg' },
-  { id: 'questo_mese', label: 'Questo mese', key: 'questo mese' }
-];
 
 function formatDateForInput(iso?: string): string {
   if (!iso) return '';
@@ -77,16 +70,23 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   onDeleteTodo,
   viewMode,
   onViewModeChange,
-  referenceDate
+  referenceDate,
+  defaultDisplayMode = 'calendar'
 }) => {
   const refNow = referenceDate ?? new Date();
   const [filterCategory, setFilterCategory] = useState<string>('all');
-  const [internalViewMode, setInternalViewMode] = useState<CalendarViewMode>('list');
+  const [internalViewMode, setInternalViewMode] = useState<CalendarViewMode>(
+    defaultDisplayMode === 'list' ? 'list' : '1day'
+  );
+  const [displayMode, setDisplayMode] = useState<'calendar' | 'list'>(defaultDisplayMode);
+  const [listRange, setListRange] = useState<'1day' | '3days' | 'all'>('all');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [addEventDetailsOpen, setAddEventDetailsOpen] = useState(false);
   const [expandedEventIds, setExpandedEventIds] = useState<Set<string>>(new Set());
 
   // Edit Event State
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [editEventDetailsOpen, setEditEventDetailsOpen] = useState(false);
   const [editEventTitle, setEditEventTitle] = useState('');
   const [editEventCourse, setEditEventCourse] = useState('');
   const [editEventDate, setEditEventDate] = useState('');
@@ -114,25 +114,13 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const [newCategory, setNewCategory] = useState<EventCategory>('lezione');
 
   const currentViewMode = viewMode ?? internalViewMode;
+  const effectiveDisplayMode = currentViewMode === 'list' ? 'list' : displayMode;
 
-  const cycleViewMode = () => {
-    const nextMode: CalendarViewMode =
-      currentViewMode === 'list' ? '3days' : currentViewMode === '3days' ? '30days' : 'list';
+  const handleSelectViewMode = (mode: CalendarViewMode) => {
     if (onViewModeChange) {
-      onViewModeChange(nextMode);
+      onViewModeChange(mode);
     } else {
-      setInternalViewMode(nextMode);
-    }
-  };
-
-  const getViewModeLabel = (mode: CalendarViewMode) => {
-    switch (mode) {
-      case 'list':
-        return 'Vista lista';
-      case '3days':
-        return 'Vista 3 giorni';
-      case '30days':
-        return 'Vista 30 giorni';
+      setInternalViewMode(mode);
     }
   };
 
@@ -151,6 +139,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
   const openEditEvent = (evt: CalendarEvent) => {
     setEditingEvent(evt);
+    setEditEventDetailsOpen(false);
     setEditEventTitle(evt.title);
     setEditEventCourse(evt.course || '');
     setEditEventDate(formatDateForInput(evt.start));
@@ -216,9 +205,15 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   // Sort chronologically
   const sortedEvents = [...events].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
 
+  // Active window mode depending on effective display mode (list vs calendar)
+  const activeWindowMode: CalendarViewMode =
+    effectiveDisplayMode === 'list'
+      ? (listRange === '1day' ? '1day' : listRange === '3days' ? '3days' : 'list')
+      : (currentViewMode === '3days' ? '3days' : '1day');
+
   // Filter events by view window and category
   const filteredEvents = sortedEvents.filter(e => {
-    if (!isWithinCalendarViewWindow(e.start, currentViewMode, refNow)) return false;
+    if (!isWithinCalendarViewWindow(e.start, activeWindowMode, refNow)) return false;
     if (filterCategory === 'all') return true;
     return e.category === filterCategory;
   });
@@ -232,7 +227,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
   const filteredTodos = sortedTodos.filter(t => {
     if (filterCategory !== 'all') return false;
-    return isWithinCalendarViewWindow(t.dueDate, currentViewMode, refNow);
+    return isWithinCalendarViewWindow(t.dueDate, activeWindowMode, refNow);
   });
 
   const handleCreateEvent = (e: React.FormEvent) => {
@@ -263,736 +258,1192 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const getCategoryBadgeClass = (category: EventCategory) => {
     switch (category) {
       case 'prova_itinere':
-        return 'text-rose-700 bg-rose-50 border-rose-200';
+        return 'text-rose-900 bg-rose-100 border-rose-300';
       case 'esame':
-        return 'text-amber-800 bg-amber-50 border-amber-200';
+        return 'text-amber-900 bg-amber-100 border-amber-300';
       case 'lezione':
-        return 'text-blue-700 bg-blue-50 border-blue-200';
+        return 'text-blue-900 bg-blue-100 border-blue-300';
       case 'scadenza_admin':
-        return 'text-purple-700 bg-purple-50 border-purple-200';
+        return 'text-purple-900 bg-purple-100 border-purple-300';
       case 'ricevimento':
-        return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+        return 'text-emerald-900 bg-emerald-100 border-emerald-300';
       default:
-        return 'text-slate-700 bg-slate-50 border-slate-200';
+        return 'text-slate-800 bg-slate-100 border-slate-300';
     }
   };
 
-  const getPriorityStyle = (priority: PriorityLevel) => {
-    switch (priority) {
-      case 'alta':
-        return 'text-rose-700 bg-rose-50 border-rose-200';
-      case 'media':
-        return 'text-amber-800 bg-amber-50 border-amber-200';
-      case 'bassa':
-        return 'text-slate-700 bg-slate-50 border-slate-200';
+  const getEventGridStyle = (category: EventCategory) => {
+    switch (category) {
+      case 'prova_itinere':
+        return 'border-l-rose-600 bg-rose-50/90 border-rose-200 text-rose-950';
+      case 'esame':
+        return 'border-l-amber-500 bg-amber-50/90 border-amber-200 text-amber-950';
+      case 'lezione':
+        return 'border-l-blue-600 bg-blue-50/90 border-blue-200 text-blue-950';
+      case 'scadenza_admin':
+        return 'border-l-purple-600 bg-purple-50/90 border-purple-200 text-purple-950';
+      case 'ricevimento':
+        return 'border-l-emerald-600 bg-emerald-50/90 border-emerald-200 text-emerald-950';
+      default:
+        return 'border-l-slate-500 bg-slate-50/95 border-slate-200 text-slate-900';
     }
+  };
+
+  interface TimedGridEntry {
+    kind: 'event' | 'todo';
+    id: string;
+    startMin: number;
+    endMin: number;
+    lane: number;
+    totalLanes: number;
+    event?: CalendarEvent;
+    todo?: TodoItem;
+  }
+
+  const assignOverlapLanes = (entries: Omit<TimedGridEntry, 'lane' | 'totalLanes'>[]): TimedGridEntry[] => {
+    if (entries.length === 0) return [];
+    const sorted = [...entries].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+    const result: TimedGridEntry[] = [];
+
+    let cluster: TimedGridEntry[] = [];
+    let clusterEnd = -1;
+    let laneEnds: number[] = [];
+
+    const flushCluster = () => {
+      if (cluster.length === 0) return;
+      const totalLanes = Math.max(1, laneEnds.length);
+      for (const item of cluster) {
+        result.push({ ...item, totalLanes });
+      }
+      cluster = [];
+      laneEnds = [];
+      clusterEnd = -1;
+    };
+
+    for (const item of sorted) {
+      if (cluster.length > 0 && item.startMin >= clusterEnd) {
+        flushCluster();
+      }
+      let assignedLane = laneEnds.findIndex(end => end <= item.startMin);
+      if (assignedLane === -1) {
+        assignedLane = laneEnds.length;
+        laneEnds.push(item.endMin);
+      } else {
+        laneEnds[assignedLane] = item.endMin;
+      }
+      clusterEnd = Math.max(clusterEnd, item.endMin);
+      cluster.push({ ...item, lane: assignedLane, totalLanes: 1 });
+    }
+    flushCluster();
+    return result;
+  };
+
+  // Build time-grid structures for 1day / 3days
+  const numDays = currentViewMode === '3days' ? 3 : 1;
+  const dayColumns = effectiveDisplayMode === 'list' ? [] : getCalendarDayColumns(numDays, refNow);
+
+  const allDayEvents: CalendarEvent[] = [];
+  const allDayTodos: TodoItem[] = [];
+  const columnEntries: Omit<TimedGridEntry, 'lane' | 'totalLanes'>[][] = dayColumns.map(() => []);
+
+  let minHour = 8;
+  let maxHour = 20;
+
+  if (effectiveDisplayMode !== 'list') {
+    for (const evt of filteredEvents) {
+      const startD = new Date(evt.start);
+      if (isNaN(startD.getTime())) {
+        allDayEvents.push(evt);
+        continue;
+      }
+      const colIdx = dayColumns.findIndex(col => isSameDay(startD, col.date));
+      if (colIdx === -1) {
+        allDayEvents.push(evt);
+        continue;
+      }
+      const startH = startD.getHours();
+      const startM = startD.getMinutes();
+      const startMin = startH * 60 + startM;
+
+      const endD = new Date(evt.end);
+      let rawEndMin = startMin + 45;
+      if (!isNaN(endD.getTime())) {
+        if (isSameDay(startD, endD)) {
+          rawEndMin = endD.getHours() * 60 + endD.getMinutes();
+        } else {
+          rawEndMin = 24 * 60;
+        }
+      }
+      const endMin = Math.max(startMin + 30, rawEndMin);
+
+      minHour = Math.min(minHour, startH);
+      const endHourCeil = Math.min(23, Math.floor((endMin - 1) / 60));
+      maxHour = Math.max(maxHour, Math.min(23, Math.max(startH, endHourCeil)));
+
+      columnEntries[colIdx].push({
+        kind: 'event',
+        id: evt.id,
+        startMin,
+        endMin,
+        event: evt
+      });
+    }
+
+    for (const todo of filteredTodos) {
+      if (!todo.dueDate) {
+        allDayTodos.push(todo);
+        continue;
+      }
+      const dueD = new Date(todo.dueDate);
+      if (isNaN(dueD.getTime())) {
+        allDayTodos.push(todo);
+        continue;
+      }
+      const colIdx = dayColumns.findIndex(col => isSameDay(dueD, col.date));
+      if (colIdx === -1) {
+        allDayTodos.push(todo);
+        continue;
+      }
+      const h = dueD.getHours();
+      const m = dueD.getMinutes();
+      const startMin = h * 60 + m;
+      const endMin = startMin + 35;
+
+      minHour = Math.min(minHour, h);
+      maxHour = Math.max(maxHour, Math.min(23, Math.floor((endMin - 1) / 60)));
+
+      columnEntries[colIdx].push({
+        kind: 'todo',
+        id: todo.id,
+        startMin,
+        endMin,
+        todo
+      });
+    }
+  }
+
+  const HOUR_HEIGHT = 48;
+  const hourSlots = getHourSlots(minHour, maxHour);
+  const totalGridHeight = hourSlots.length * HOUR_HEIGHT;
+  const laidOutColumns = columnEntries.map(entries => assignOverlapLanes(entries));
+
+  // Combined chronological feed for 'list' view (no day dividers)
+  type ListFeedItem =
+    | { kind: 'event'; sortMs: number; event: CalendarEvent }
+    | { kind: 'todo'; sortMs: number; todo: TodoItem };
+
+  const listFeed: ListFeedItem[] =
+    effectiveDisplayMode === 'list'
+      ? [
+          ...filteredEvents.map((event): ListFeedItem => {
+            const ms = new Date(event.start).getTime();
+            return { kind: 'event', sortMs: isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms, event };
+          }),
+          ...filteredTodos.map((todo): ListFeedItem => {
+            const ms = todo.dueDate ? new Date(todo.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
+            return { kind: 'todo', sortMs: isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms, todo };
+          })
+        ].sort((a, b) => a.sortMs - b.sortMs)
+      : [];
+
+  // Daily separator helper for list feed: "Oggi", "Domani", or compact "gg/mm"
+  const todayRef = new Date(refNow);
+  todayRef.setHours(0, 0, 0, 0);
+
+  const tomorrowRef = new Date(todayRef);
+  tomorrowRef.setDate(tomorrowRef.getDate() + 1);
+
+  const getDayInfo = (ms: number) => {
+    if (ms === Number.MAX_SAFE_INTEGER || isNaN(ms)) {
+      return { key: 'no-date', label: 'Senza data' };
+    }
+    const d = new Date(ms);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const key = `${y}-${m}-${day}`;
+
+    const isToday =
+      d.getFullYear() === todayRef.getFullYear() &&
+      d.getMonth() === todayRef.getMonth() &&
+      d.getDate() === todayRef.getDate();
+
+    const isTomorrow =
+      d.getFullYear() === tomorrowRef.getFullYear() &&
+      d.getMonth() === tomorrowRef.getMonth() &&
+      d.getDate() === tomorrowRef.getDate();
+
+    if (isToday) {
+      return { key, label: 'Oggi' };
+    }
+    if (isTomorrow) {
+      return { key, label: 'Domani' };
+    }
+    return { key, label: `${day}/${m}` };
   };
 
   return (
     <div className="space-y-3 font-sans">
-      {/* Calendar Bar: Title & Filter */}
-      <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
+      {/* Compact Calendar Bar: Range (1gg/3gg) - Layout (Calendario/Lista) - Category (Tutte) - Add (+) */}
+      <div className="flex items-center justify-between gap-1.5 px-0.5 select-none">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <Calendar size={16} className="text-blue-600 shrink-0" />
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-            Calendario Accademico ({filteredEvents.length + filteredTodos.length})
-          </h2>
-          <button
-            type="button"
-            onClick={cycleViewMode}
-            className="text-xs bg-slate-100 hover:bg-slate-200 text-blue-700 font-bold px-2 py-0.5 rounded border border-slate-300 flex items-center gap-1 transition-colors"
-            title="Cambia vista calendario (Lista -> 3 giorni -> 30 giorni)"
-            aria-label="Cambia vista calendario"
+          {/* Range Selector: 1gg / 3gg (e Tutti se in modalità Lista) */}
+          <div
+            role="group"
+            aria-label="Intervallo giorni"
+            className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-0.5"
           >
-            <Clock size={12} className="text-blue-600" />
-            <span>{getViewModeLabel(currentViewMode)}</span>
-          </button>
+            {effectiveDisplayMode === 'list' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setListRange('1day')}
+                  aria-label="Vista 1 giorno"
+                  title="Vista 1 giorno (1gg)"
+                  aria-pressed={listRange === '1day'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    listRange === '1day'
+                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  <Calendar1 size={13} aria-hidden="true" />
+                  <span>1gg</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setListRange('3days')}
+                  aria-label="Vista 3 giorni"
+                  title="Vista 3 giorni (3gg)"
+                  aria-pressed={listRange === '3days'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    listRange === '3days'
+                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  <CalendarDays size={13} aria-hidden="true" />
+                  <span>3gg</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setListRange('all')}
+                  aria-label="Tutti gli eventi futuri"
+                  title="Mostra tutti gli eventi e le scadenze future"
+                  aria-pressed={listRange === 'all'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    listRange === 'all'
+                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Tutti</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleSelectViewMode('1day')}
+                  aria-label="Vista 1 giorno"
+                  title="Vista 1 giorno (1gg)"
+                  aria-pressed={currentViewMode === '1day'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    currentViewMode === '1day'
+                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  <Calendar1 size={13} aria-hidden="true" />
+                  <span>1gg</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectViewMode('3days')}
+                  aria-label="Vista 3 giorni"
+                  title="Vista 3 giorni (3gg)"
+                  aria-pressed={currentViewMode === '3days'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    currentViewMode === '3days'
+                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  <CalendarDays size={13} aria-hidden="true" />
+                  <span>3gg</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Presentation Toggle: Griglia (Calendario) vs Lista */}
+          <div
+            role="group"
+            aria-label="Stile visualizzazione"
+            className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setDisplayMode('calendar');
+                if (currentViewMode === 'list') handleSelectViewMode('1day');
+              }}
+              aria-label="Vista calendario a griglia"
+              title="Vista calendario a griglia oraria"
+              aria-pressed={effectiveDisplayMode === 'calendar'}
+              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                effectiveDisplayMode === 'calendar'
+                  ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Calendar size={13} aria-hidden="true" />
+              <span>Calendario</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDisplayMode('list');
+                handleSelectViewMode('list');
+              }}
+              aria-label="Vista lista"
+              title="Vista lista cronologica"
+              aria-pressed={effectiveDisplayMode === 'list'}
+              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                effectiveDisplayMode === 'list'
+                  ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <List size={13} aria-hidden="true" />
+              <span>Lista</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Category Filter + Add (+) Button */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-700 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
+            aria-label="Filtra per categoria"
+            title="Filtra per categoria"
+            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600"
           >
-            <option value="all">Tutte le categorie</option>
-            <option value="prova_itinere">Prove in itinere</option>
-            <option value="esame">Appelli esami</option>
+            <option value="all">Tutte</option>
+            <option value="prova_itinere">In itinere</option>
+            <option value="esame">Esami</option>
             <option value="lezione">Lezioni</option>
-            <option value="scadenza_admin">Scadenze tasse/admin</option>
+            <option value="scadenza_admin">Admin</option>
             <option value="ricevimento">Ricevimenti</option>
           </select>
 
           <button
+            type="button"
             onClick={() => setShowAddModal(true)}
-            className="text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded-lg border border-blue-200 flex items-center gap-1 transition-colors"
+            aria-label="Aggiungi evento"
+            title="Aggiungi evento"
+            className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-colors shadow-xs"
           >
-            <Plus size={14} /> Aggiungi
+            <Plus size={15} aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* Calendar View Body: List View vs 3-Day / 30-Day Column Calendar Grid View */}
-      {currentViewMode === 'list' ? (
-        <div className="space-y-4">
-          {SECTIONS.map((section) => {
-            const sectionEvents = filteredEvents.filter(e => getCalendarSection(e.start, refNow) === section.id);
-            const sectionTodos = filteredTodos.filter(t => getCalendarSection(t.dueDate, refNow) === section.id);
-            const totalSectionItems = sectionEvents.length + sectionTodos.length;
+      {/* Mode 1: Chronological List View with Continuous Day Separators */}
+      {effectiveDisplayMode === 'list' ? (
+        listFeed.length === 0 ? (
+          <div className="p-5 text-center text-xs text-slate-600 bg-slate-50 rounded-xl border border-slate-200 font-medium">
+            Nessun evento
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {(() => {
+              let lastDayKey = '';
+              return listFeed.map((item, idx) => {
+                const dayInfo = getDayInfo(item.sortMs);
+                const isNewDay = dayInfo.key !== lastDayKey;
+                if (isNewDay) {
+                  lastDayKey = dayInfo.key;
+                }
+
+                if (item.kind === 'event') {
+                  const evt = item.event;
+                  const relTime = formatRelativeAcademicTime(evt.start, refNow);
+                  const dateTimeHeader = formatEventDateTimeHeader(evt.start, evt.end);
+                  const timeRange = formatTimeRange(evt.start, evt.end);
+                  const hasProximityWarning = relTime.urgency === 'critical' || relTime.urgency === 'warning';
+                  const isExpanded = expandedEventIds.has(evt.id);
+
+                  let cardAccent = 'border-slate-200 border-l-4 border-l-blue-600 bg-white';
+                  let relPillClass = 'bg-blue-50 text-blue-900 border-blue-200';
+                  if (relTime.urgency === 'critical') {
+                    cardAccent = 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/30';
+                    relPillClass = 'bg-rose-100 text-rose-900 border-rose-300';
+                  } else if (relTime.urgency === 'warning') {
+                    cardAccent = 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25';
+                    relPillClass = 'bg-amber-100 text-amber-900 border-amber-300';
+                  } else if (relTime.urgency === 'past') {
+                    cardAccent = 'border-slate-300 bg-slate-50/70';
+                    relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
+                  }
+
+                  return (
+                    <React.Fragment key={`evt-${evt.id}`}>
+                      {isNewDay && (
+                        <div
+                          role="separator"
+                          aria-label={`Giorno: ${dayInfo.label}`}
+                          className={`flex items-center gap-2.5 select-none ${idx === 0 ? 'mt-0.5 mb-2' : 'mt-4 mb-2'}`}
+                        >
+                          <div className="h-px bg-slate-200 flex-1" />
+                          <span className="text-[11px] font-bold text-slate-500 tracking-wider">
+                            {dayInfo.label}
+                          </span>
+                          <div className="h-px bg-slate-200 flex-1" />
+                        </div>
+                      )}
+                      <div
+                        key={evt.id}
+                        className={`border ${cardAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
+                      >
+                    {/* Top line: Relative Days Warning + Category badge + Edit + Delete */}
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span
+                        className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
+                      >
+                        {relTime.label}
+                      </span>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`text-[10px] font-bold border px-1.5 py-0.5 rounded uppercase ${getCategoryBadgeClass(
+                            evt.category
+                          )}`}
+                        >
+                          {evt.category.replace('_', ' ')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditEvent(evt);
+                          }}
+                          className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-slate-100 transition-colors"
+                          title="Modifica evento"
+                          aria-label="Modifica evento"
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteEvent(evt.id);
+                          }}
+                          className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-slate-100 transition-colors"
+                          title="Elimina evento"
+                          aria-label="Elimina evento"
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Event Title - Clickable & Keyboard Accessible */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpand(evt.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleExpand(evt.id);
+                        }
+                      }}
+                      aria-expanded={isExpanded}
+                      className="font-bold text-sm text-slate-900 leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded"
+                      title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                    >
+                      {evt.title}
+                    </div>
+
+                    {/* Secondary Row: Expand Toggle + Compact Muted Absolute Date/Time */}
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleExpand(evt.id);
+                        }}
+                        className="flex items-center justify-center p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0 -ml-1"
+                        aria-expanded={isExpanded}
+                        aria-label={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                        title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                      >
+                        <ChevronDown
+                          size={14}
+                          aria-hidden="true"
+                          className={`transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+
+                      {!hasProximityWarning && timeRange && (
+                        <span className="text-[11px] font-mono text-slate-500 truncate">
+                          {timeRange}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Collapsible Details: Extended Date + Course Name + Location + Description */}
+                    {isExpanded && (
+                      <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
+                        {/* Extended Date & Time moved into dropdown menu */}
+                        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                          <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
+                          <span className="font-mono text-[11px] text-slate-700">
+                            {dateTimeHeader || 'Data da definire'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
+                          <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
+                          <span>
+                            {evt.course && evt.course.trim().length > 0 ? evt.course.trim() : 'Attività Accademica'}
+                          </span>
+                        </div>
+
+                        {evt.location && evt.location.trim().length > 0 ? (
+                          <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                            <MapPin size={13} className="text-rose-600 shrink-0" aria-hidden="true" />
+                            <span>
+                              <strong className="text-slate-800">Aula / Luogo:</strong> {evt.location.trim()}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-slate-600 italic">Nessun luogo specificato.</div>
+                        )}
+
+                        {evt.description && evt.description.trim().length > 0 && (
+                          <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-200">
+                            {evt.description.trim()}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </React.Fragment>
+              );
+            }
+
+            const todo = item.todo;
+            const relTime = todo.dueDate ? formatRelativeAcademicTime(todo.dueDate, refNow) : null;
+            const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
+            const todoTime = todo.dueDate ? formatTimeRange(todo.dueDate) : '';
+            const hasProximityWarning = relTime ? (relTime.urgency === 'critical' || relTime.urgency === 'warning') : false;
+            const isExpanded = expandedEventIds.has(todo.id);
+
+            let todoAccent = 'border-slate-200 border-l-4 border-l-slate-400 bg-white';
+            let relPillClass = 'bg-blue-50 text-blue-900 border-blue-200';
+            if (todo.completed) {
+              todoAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50';
+              relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
+            } else if (todo.priority === 'alta' || relTime?.urgency === 'critical') {
+              todoAccent = 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/25';
+              relPillClass = 'bg-rose-100 text-rose-900 border-rose-300';
+            } else if (todo.priority === 'media' || relTime?.urgency === 'warning') {
+              todoAccent = 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25';
+              relPillClass = 'bg-amber-100 text-amber-900 border-amber-300';
+            } else if (relTime?.urgency === 'past') {
+              todoAccent = 'border-slate-300 bg-slate-50/70';
+              relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
+            }
 
             return (
-              <div key={section.id} className="space-y-2">
-                {/* Section Header Separator */}
-                <div className="flex items-center gap-2 pt-1 pb-0.5" data-section={section.id}>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                      {section.label}
+              <React.Fragment key={`todo-${todo.id}`}>
+                {isNewDay && (
+                  <div
+                    role="separator"
+                    aria-label={`Giorno: ${dayInfo.label}`}
+                    className={`flex items-center gap-2.5 select-none ${idx === 0 ? 'mt-0.5 mb-2' : 'mt-4 mb-2'}`}
+                  >
+                    <div className="h-px bg-slate-200 flex-1" />
+                    <span className="text-[11px] font-bold text-slate-500 tracking-wider">
+                      {dayInfo.label}
                     </span>
-                    <span
-                      className="text-[10px] font-bold text-slate-500 bg-slate-200/70 px-1.5 py-0.5 rounded-full"
-                      aria-label={`Conteggio ${section.label}`}
-                    >
-                      {totalSectionItems}
-                    </span>
+                    <div className="h-px bg-slate-200 flex-1" />
                   </div>
-                  <div className="flex-1 h-px bg-slate-200" />
-                </div>
+                )}
+                <div
+                  key={todo.id}
+                  className={`border ${todoAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
+                >
+                  {/* Top line: Relative Countdown Warning + Checkbox (Right) + Edit + Delete */}
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    {relTime ? (
+                      <span
+                        className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
+                      >
+                        {relTime.label}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                        Attività
+                      </span>
+                    )}
 
-                {/* Section Items */}
-                {totalSectionItems === 0 ? (
-                  <div className="p-2.5 text-center text-xs text-slate-400 bg-slate-50/50 rounded-lg border border-dashed border-slate-200 italic font-medium">
-                    Nessun elemento
+                    <div className="flex items-center gap-1 shrink-0">
+                      {/* Checkbox moved to the RIGHT side */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleTodo?.(todo.id);
+                        }}
+                        className="text-blue-700 hover:text-blue-900 p-1 rounded hover:bg-slate-100 transition-colors flex items-center justify-center"
+                        title={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
+                        aria-label={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
+                      >
+                        {todo.completed ? (
+                          <CheckSquare size={16} className="text-emerald-700" aria-hidden="true" />
+                        ) : (
+                          <Square size={16} className="text-slate-600 hover:text-blue-700" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditTodo(todo);
+                        }}
+                        className="text-slate-600 hover:text-blue-700 p-1 rounded hover:bg-slate-100 transition-colors"
+                        title="Modifica attività"
+                        aria-label="Modifica attività"
+                      >
+                        <Pencil size={13} aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteTodo?.(todo.id);
+                        }}
+                        className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-slate-100 transition-colors"
+                        title="Elimina attività"
+                        aria-label="Elimina attività"
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                ) : (
-                  <div className="space-y-2">
-                    {/* Events in this section */}
-                    {sectionEvents.map((evt) => {
-                      const relTime = formatRelativeAcademicTime(evt.start);
-                      const dateTimeHeader = formatEventDateTimeHeader(evt.start, evt.end);
-                      const isExpanded = expandedEventIds.has(evt.id);
 
-                      let urgencyBorder = 'border-slate-200';
-                      let urgencyBg = 'bg-white';
-                      if (relTime.urgency === 'critical') {
-                        urgencyBorder = 'border-rose-300';
-                        urgencyBg = 'bg-rose-50/20';
-                      } else if (relTime.urgency === 'warning') {
-                        urgencyBorder = 'border-amber-300';
-                        urgencyBg = 'bg-amber-50/20';
+                  {/* Todo Title - Clickable & Keyboard Accessible */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleExpand(todo.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleExpand(todo.id);
                       }
+                    }}
+                    aria-expanded={isExpanded}
+                    className={`font-bold text-sm leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded ${
+                      todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
+                    }`}
+                    title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                  >
+                    {todo.text}
+                  </div>
 
-                      return (
-                        <div
-                          key={evt.id}
-                          onClick={() => openEditEvent(evt)}
-                          className={`border ${urgencyBorder} ${urgencyBg} rounded-xl p-3 shadow-2xs hover:shadow-xs transition-all cursor-pointer`}
+                  {/* Secondary Row: Expand Toggle + Compact Muted Absolute Date/Time + Course */}
+                  <div className="flex items-center gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpand(todo.id);
+                      }}
+                      className="flex items-center justify-center p-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors focus:outline-none focus:ring-1 focus:ring-blue-600 shrink-0 -ml-1"
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                      title={isExpanded ? 'Nascondi dettagli' : 'Mostra dettagli'}
+                    >
+                      <ChevronDown
+                        size={14}
+                        aria-hidden="true"
+                        className={`transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+
+                    {!hasProximityWarning && todoTime && (
+                      <span className="text-[11px] font-mono text-slate-500 truncate">
+                        {todoTime}
+                      </span>
+                    )}
+
+                    {todo.course && (
+                      <span className={`text-[11px] font-semibold text-slate-700 truncate ${!hasProximityWarning && todoTime ? 'ml-1' : ''}`}>
+                        {!hasProximityWarning && todoTime ? '· ' : ''}{todo.course}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Collapsible Details */}
+                  {isExpanded && (
+                    <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
+                      {/* Extended Date & Time inside dropdown menu */}
+                      {absDate && (
+                        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                          <Calendar size={13} className="text-blue-600 shrink-0" aria-hidden="true" />
+                          <span className="font-mono text-[11px] text-slate-700">{absDate}</span>
+                        </div>
+                      )}
+
+                      {todo.course && (
+                        <div className="flex items-center gap-1.5 text-xs text-slate-800 font-semibold">
+                          <BookOpen size={13} className="text-blue-700 shrink-0" aria-hidden="true" />
+                          <span>{todo.course}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditTodo(todo);
+                          }}
+                          className="text-xs text-blue-700 hover:underline font-semibold flex items-center gap-1"
                         >
-                          {/* Top line: Course Name + Category badge + Edit + Delete */}
-                          <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                              <span
-                                className="font-bold text-xs text-blue-700 truncate"
-                                title={evt.course && evt.course.trim().length > 0 ? evt.course.trim() : 'Attività Accademica'}
-                              >
-                                {evt.course && evt.course.trim().length > 0 ? evt.course.trim() : 'Attività Accademica'}
-                              </span>
-                            </div>
+                          <Pencil size={11} /> Modifica attività
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </React.Fragment>
+            );
+          });
+        })()}
+          </div>
+        )
+      ) : (
+        /* Mode 2: True Time-Based Calendar Grid for 1gg (1day) and 3gg (3days) */
+        <div className="space-y-2">
+          {filteredEvents.length === 0 && filteredTodos.length === 0 && (
+            <div className="px-3 py-2 text-center text-xs text-slate-600 bg-slate-50 rounded-xl border border-slate-200 font-medium">
+              Nessun evento
+            </div>
+          )}
 
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span
-                                className={`text-xs font-semibold border px-2 py-0.5 rounded uppercase ${getCategoryBadgeClass(
-                                  evt.category
-                                )}`}
-                              >
-                                {evt.category.replace('_', ' ')}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditEvent(evt);
-                                }}
-                                className="text-slate-500 hover:text-blue-600 p-1 rounded hover:bg-slate-100 transition-colors"
-                                title="Modifica evento"
-                                aria-label="Modifica evento"
-                              >
-                                <Pencil size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onDeleteEvent(evt.id);
-                                }}
-                                className="text-slate-500 hover:text-rose-600 p-1 rounded hover:bg-slate-100 transition-colors"
-                                title="Elimina evento"
-                                aria-label="Elimina evento"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          </div>
+          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+            {/* Sticky Day Column Headers */}
+            <div
+              className={`grid ${
+                numDays === 1
+                  ? 'grid-cols-[44px_minmax(0,1fr)]'
+                  : 'grid-cols-[44px_repeat(3,minmax(0,1fr))]'
+              } border-b border-slate-200 bg-slate-50 sticky top-0 z-10`}
+            >
+              <div className="px-1 py-2 text-[10px] font-bold text-slate-400 text-center uppercase tracking-wider flex items-center justify-center">
+                Ora
+              </div>
+              {dayColumns.map((col) => (
+                <div
+                  key={col.isoDateStr}
+                  className={`px-1.5 py-1.5 border-l border-slate-200 text-center min-w-0 ${
+                    col.isToday ? 'bg-blue-50/80 text-blue-900' : 'text-slate-800'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold truncate">{col.dayLabel}</div>
+                  <div className="text-[10px] text-slate-500 font-medium truncate">{col.subLabel}</div>
+                </div>
+              ))}
+            </div>
 
-                          {/* Date/Day header alongside time range (e.g. "sab 28 nov · 12:30 - 14:30") */}
-                          <div className="flex items-center mb-1.5 text-xs">
-                            <div
-                              className={`inline-flex items-center gap-1.5 font-bold font-mono rounded transition-colors ${
-                                relTime.urgency === 'warning'
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5'
-                                  : relTime.urgency === 'critical'
-                                  ? 'bg-rose-100 text-rose-900 border border-rose-300 px-2 py-0.5'
-                                  : 'text-slate-800 px-0.5 py-0.5'
-                              }`}
-                            >
-                              <Calendar
-                                size={13}
-                                className={`shrink-0 ${
-                                  relTime.urgency === 'warning'
-                                    ? 'text-amber-700'
-                                    : relTime.urgency === 'critical'
-                                    ? 'text-rose-700'
-                                    : 'text-blue-600'
-                                }`}
-                              />
-                              <span>{dateTimeHeader || 'Data da definire'}</span>
-                            </div>
-                          </div>
+            {/* All-Day / Unscheduled Strip */}
+            {(allDayEvents.length > 0 || allDayTodos.length > 0) && (
+              <div
+                className={`grid ${
+                  numDays === 1
+                    ? 'grid-cols-[44px_minmax(0,1fr)]'
+                    : 'grid-cols-[44px_repeat(3,minmax(0,1fr))]'
+                } border-b border-slate-200 bg-amber-50/30`}
+              >
+                <div className="px-1 py-1.5 text-[9px] font-bold text-slate-500 text-center leading-tight flex items-center justify-center">
+                  Tutto il giorno
+                </div>
+                <div
+                  className={`${
+                    numDays === 3 ? 'col-span-3' : ''
+                  } border-l border-slate-200 p-1.5 space-y-1 min-w-0`}
+                >
+                  {allDayEvents.map((evt) => (
+                    <div
+                      key={evt.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openEditEvent(evt)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openEditEvent(evt);
+                        }
+                      }}
+                      title={evt.title}
+                      className={`border border-l-4 rounded-md px-2 py-1 text-[11px] font-semibold flex items-center justify-between gap-1.5 cursor-pointer ${getEventGridStyle(
+                        evt.category
+                      )}`}
+                    >
+                      <span className="truncate">{evt.title}</span>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditEvent(evt);
+                          }}
+                          aria-label="Modifica evento"
+                          title="Modifica evento"
+                          className="p-0.5 rounded hover:bg-white/70 text-slate-600 hover:text-blue-700"
+                        >
+                          <Pencil size={11} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteEvent(evt.id);
+                          }}
+                          aria-label="Elimina evento"
+                          title="Elimina evento"
+                          className="p-0.5 rounded hover:bg-white/70 text-slate-600 hover:text-rose-700"
+                        >
+                          <Trash2 size={11} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
 
-                          {/* Event Title - Clickable & Keyboard Accessible */}
+                  {allDayTodos.map((todo) => {
+                    const todoBorder = todo.completed
+                      ? 'border-l-emerald-500 bg-slate-50'
+                      : todo.priority === 'alta'
+                      ? 'border-l-rose-600 bg-white'
+                      : todo.priority === 'media'
+                      ? 'border-l-amber-500 bg-white'
+                      : 'border-l-slate-400 bg-white';
+                    return (
+                      <div
+                        key={todo.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openEditTodo(todo)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openEditTodo(todo);
+                          }
+                        }}
+                        title={`${todo.text} · Tutto il giorno`}
+                        className={`border border-slate-200 border-l-4 ${todoBorder} rounded-md px-2 py-1 text-[11px] font-semibold flex items-center justify-between gap-1.5 cursor-pointer`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleTodo?.(todo.id);
+                            }}
+                            aria-label={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
+                            className="shrink-0 text-blue-700"
+                          >
+                            {todo.completed ? (
+                              <CheckSquare size={12} className="text-emerald-700" aria-hidden="true" />
+                            ) : (
+                              <Square size={12} className="text-slate-600" aria-hidden="true" />
+                            )}
+                          </button>
+                          <span className={`truncate ${todo.completed ? 'line-through text-slate-500' : 'text-slate-900'}`}>
+                            {todo.text}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditTodo(todo);
+                            }}
+                            aria-label="Modifica attività"
+                            title="Modifica attività"
+                            className="p-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-blue-700"
+                          >
+                            <Pencil size={11} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteTodo?.(todo.id);
+                            }}
+                            aria-label="Elimina attività"
+                            title="Elimina attività"
+                            className="p-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-rose-700"
+                          >
+                            <Trash2 size={11} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Time Axis & Day Columns */}
+            <div
+              className={`grid ${
+                numDays === 1
+                  ? 'grid-cols-[44px_minmax(0,1fr)]'
+                  : 'grid-cols-[44px_repeat(3,minmax(0,1fr))]'
+              } relative`}
+              style={{ height: `${totalGridHeight}px` }}
+            >
+              {/* Hour Gutter */}
+              <div className="relative bg-slate-50/70 select-none">
+                {hourSlots.map((slot, idx) => (
+                  <div
+                    key={slot}
+                    style={{ top: `${idx * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
+                    className="absolute left-0 right-0 border-t border-slate-100 px-1 pt-0.5 text-[10px] font-mono text-slate-500 text-right pr-1.5"
+                  >
+                    {slot}
+                  </div>
+                ))}
+              </div>
+
+              {/* Day Columns */}
+              {dayColumns.map((col, colIdx) => {
+                const items = laidOutColumns[colIdx] || [];
+                return (
+                  <div
+                    key={col.isoDateStr}
+                    className={`relative border-l border-slate-200/80 min-w-0 ${
+                      col.isToday ? 'bg-blue-50/15' : 'bg-white'
+                    }`}
+                  >
+                    {/* Horizontal Hour Lines */}
+                    {hourSlots.map((slot, idx) => (
+                      <div
+                        key={slot}
+                        style={{ top: `${idx * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
+                        className="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
+                      />
+                    ))}
+
+                    {/* Positioned Event & Todo Blocks */}
+                    {items.map((item) => {
+                      const topPx = Math.max(0, ((item.startMin - minHour * 60) / 60) * HOUR_HEIGHT);
+                      const rawHeightPx = ((item.endMin - item.startMin) / 60) * HOUR_HEIGHT;
+                      const heightPx = Math.max(28, Math.min(totalGridHeight - topPx, rawHeightPx));
+                      const leftPct = (item.lane / item.totalLanes) * 100;
+                      const widthPct = 100 / item.totalLanes;
+
+                      if (item.kind === 'event' && item.event) {
+                        const evt = item.event;
+                        const timeLabel =
+                          numDays === 1
+                            ? formatTimeRange(evt.start, evt.end)
+                            : formatTimeForInput(evt.start);
+                        const tooltipText = [
+                          evt.title,
+                          formatTimeRange(evt.start, evt.end),
+                          evt.course,
+                          evt.location
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+
+                        return (
                           <div
+                            key={evt.id}
                             role="button"
                             tabIndex={0}
                             onClick={() => openEditEvent(evt)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
-                                toggleExpand(evt.id);
+                                openEditEvent(evt);
                               }
                             }}
-                            aria-expanded={isExpanded}
-                            className="font-bold text-sm text-slate-900 leading-snug cursor-pointer hover:text-blue-700 transition-colors mb-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded"
-                            title="Clicca per modificare l'evento"
+                            title={tooltipText}
+                            style={{
+                              top: `${topPx}px`,
+                              height: `${heightPx}px`,
+                              left: `calc(${leftPct}% + 2px)`,
+                              width: `calc(${widthPct}% - 4px)`
+                            }}
+                            className={`absolute z-[1] border border-l-4 rounded-md px-1.5 py-1 overflow-hidden cursor-pointer shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out flex flex-col justify-between ${getEventGridStyle(
+                              evt.category
+                            )}`}
                           >
-                            {evt.title}
-                          </div>
-
-                          {/* Expand / Collapse toggle button */}
-                          <div className="flex items-center justify-between pt-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleExpand(evt.id);
-                              }}
-                              className="flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-blue-700 transition-colors focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 -ml-1"
-                              aria-expanded={isExpanded}
-                            >
-                              <ChevronDown
-                                size={14}
-                                className={`transform transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                              />
-                              <span>{isExpanded ? 'Nascondi dettagli aula' : 'Mostra aula e dettagli'}</span>
-                            </button>
-                          </div>
-
-                          {/* Collapsible Location details (hidden by default, revealed on expansion) */}
-                          {isExpanded && (
-                            <div className="pt-2.5 mt-2 border-t border-slate-200/80 space-y-1.5 animate-in fade-in duration-150">
-                              {evt.location && evt.location.trim().length > 0 ? (
-                                <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                                  <MapPin size={14} className="text-rose-500 shrink-0" />
-                                  <span>
-                                    <strong className="text-slate-800">Aula / Luogo:</strong> {evt.location.trim()}
-                                  </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-mono font-bold truncate">
+                                  {timeLabel}
+                                </span>
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openEditEvent(evt);
+                                    }}
+                                    aria-label="Modifica evento"
+                                    title="Modifica evento"
+                                    className="p-0.5 rounded hover:bg-white/70 text-slate-700 hover:text-blue-700"
+                                  >
+                                    <Pencil size={10} aria-hidden="true" />
+                                  </button>
+                                  {numDays === 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onDeleteEvent(evt.id);
+                                      }}
+                                      aria-label="Elimina evento"
+                                      title="Elimina evento"
+                                      className="p-0.5 rounded hover:bg-white/70 text-slate-700 hover:text-rose-700"
+                                    >
+                                      <Trash2 size={10} aria-hidden="true" />
+                                    </button>
+                                  )}
                                 </div>
-                              ) : (
-                                <div className="text-xs text-slate-500 italic">Nessun luogo specificato.</div>
-                              )}
-                              {evt.description && evt.description.trim().length > 0 && (
-                                <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-200">
-                                  {evt.description.trim()}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-
-                    {/* Todos in this section */}
-                    {sectionTodos.map((todo) => {
-                      const relTime = todo.dueDate ? formatRelativeAcademicTime(todo.dueDate) : null;
-                      return (
-                        <div
-                          key={todo.id}
-                          onClick={() => openEditTodo(todo)}
-                          className={`border rounded-xl p-3 flex items-start justify-between gap-3 transition-all cursor-pointer ${
-                            todo.completed
-                              ? 'bg-slate-50/70 border-slate-200 opacity-75'
-                              : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="flex items-start gap-2.5 flex-1 min-w-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onToggleTodo?.(todo.id);
-                              }}
-                              className="mt-0.5 text-blue-600 hover:text-blue-800 transition-colors shrink-0"
-                              title={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
-                            >
-                              {todo.completed ? (
-                                <CheckSquare size={18} className="text-emerald-600" />
-                              ) : (
-                                <Square size={18} className="text-slate-500 hover:text-blue-600" />
-                              )}
-                            </button>
-
-                            <div className="space-y-1.5 min-w-0 flex-1">
+                              </div>
                               <div
-                                className={`text-xs font-bold leading-snug break-words ${
-                                  todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
+                                className={`font-bold leading-tight break-words ${
+                                  numDays === 1 ? 'text-xs line-clamp-2' : 'text-[10px] line-clamp-2'
                                 }`}
                               >
-                                {todo.text}
-                              </div>
-
-                              <div className="flex items-center gap-2 text-xs text-slate-600 flex-wrap">
-                                {todo.course && (
-                                  <span className="font-bold text-slate-800">{todo.course}</span>
-                                )}
-
-                                <span
-                                  className={`px-2 py-0.5 rounded border text-xs font-bold uppercase ${getPriorityStyle(
-                                    todo.priority
-                                  )}`}
-                                >
-                                  {todo.priority}
-                                </span>
-
-                                {relTime && (
-                                  <span
-                                    className={`font-mono text-xs font-bold px-2 py-0.5 rounded ${
-                                      relTime.urgency === 'critical'
-                                        ? 'bg-rose-100 text-rose-800'
-                                        : relTime.urgency === 'warning'
-                                        ? 'bg-amber-100 text-amber-800'
-                                        : 'bg-slate-100 text-slate-700'
-                                    }`}
-                                  >
-                                    {relTime.label}
-                                  </span>
-                                )}
+                                {evt.title}
                               </div>
                             </div>
-                          </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openEditTodo(todo);
-                              }}
-                              className="text-slate-500 hover:text-blue-600 p-1 rounded hover:bg-slate-100 transition-colors"
-                              title="Modifica attività"
-                              aria-label="Modifica attività"
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteTodo?.(todo.id);
-                              }}
-                              className="text-slate-500 hover:text-rose-600 p-1 rounded hover:bg-slate-100 transition-colors"
-                              title="Elimina attività"
-                              aria-label="Elimina attività"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                            {numDays === 1 && heightPx >= 46 && (evt.location || evt.course) && (
+                              <div className="text-[10px] text-slate-700 truncate">
+                                {[evt.course, evt.location].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      );
+                        );
+                      }
+
+                      if (item.kind === 'todo' && item.todo) {
+                        const todo = item.todo;
+                        const todoBorder = todo.completed
+                          ? 'border-l-emerald-500 bg-slate-50/95 border-slate-200'
+                          : todo.priority === 'alta'
+                          ? 'border-l-rose-600 bg-rose-50/60 border-rose-200'
+                          : todo.priority === 'media'
+                          ? 'border-l-amber-500 bg-amber-50/60 border-amber-200'
+                          : 'border-l-slate-400 bg-white border-slate-200';
+                        const timeLabel = formatTimeForInput(todo.dueDate);
+
+                        return (
+                          <div
+                            key={todo.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openEditTodo(todo)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openEditTodo(todo);
+                              }
+                            }}
+                            title={`${todo.text}${timeLabel ? ` · ${timeLabel}` : ''}`}
+                            style={{
+                              top: `${topPx}px`,
+                              height: `${heightPx}px`,
+                              left: `calc(${leftPct}% + 2px)`,
+                              width: `calc(${widthPct}% - 4px)`
+                            }}
+                            className={`absolute z-[1] border border-l-4 ${todoBorder} rounded-md px-1.5 py-1 overflow-hidden cursor-pointer shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
+                          >
+                            <div className="flex items-start justify-between gap-1">
+                              <div className="flex items-start gap-1 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onToggleTodo?.(todo.id);
+                                  }}
+                                  aria-label={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
+                                  className="mt-0.5 shrink-0 text-blue-700"
+                                >
+                                  {todo.completed ? (
+                                    <CheckSquare size={11} className="text-emerald-700" aria-hidden="true" />
+                                  ) : (
+                                    <Square size={11} className="text-slate-600" aria-hidden="true" />
+                                  )}
+                                </button>
+                                <div className="min-w-0">
+                                  {timeLabel && (
+                                    <div className="text-[9px] font-mono font-semibold text-slate-600 leading-none mb-0.5">
+                                      {timeLabel}
+                                    </div>
+                                  )}
+                                  <div
+                                    className={`font-bold leading-tight break-words ${
+                                      numDays === 1 ? 'text-[11px] line-clamp-2' : 'text-[10px] line-clamp-2'
+                                    } ${todo.completed ? 'line-through text-slate-500' : 'text-slate-900'}`}
+                                  >
+                                    {todo.text}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditTodo(todo);
+                                }}
+                                aria-label="Modifica attività"
+                                title="Modifica attività"
+                                className="p-0.5 rounded hover:bg-slate-100 text-slate-600 hover:text-blue-700 shrink-0"
+                              >
+                                <Pencil size={10} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return null;
                     })}
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        /* Column-based Calendar Grid View for 3days and 30days */
-        (() => {
-          const numDays = currentViewMode === '3days' ? 3 : 30;
-          const dayColumns = getCalendarDayColumns(numDays, refNow);
-
-          let minHour = 8;
-          let maxHour = 20;
-          filteredEvents.forEach(e => {
-            const d = new Date(e.start);
-            if (!isNaN(d.getTime())) {
-              const h = d.getHours();
-              if (h < minHour) minHour = Math.max(0, h);
-              if (h > maxHour) maxHour = Math.min(23, h);
-            }
-          });
-          filteredTodos.forEach(t => {
-            if (t.dueDate) {
-              const d = new Date(t.dueDate);
-              if (!isNaN(d.getTime())) {
-                const h = d.getHours();
-                if (h < minHour) minHour = Math.max(0, h);
-                if (h > maxHour) maxHour = Math.min(23, h);
-              }
-            }
-          });
-          const hourSlots = getHourSlots(minHour, maxHour);
-          const is30Days = currentViewMode === '30days';
-
-          return (
-            <div className="space-y-2">
-              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
-                <div className="overflow-x-auto">
-                  <table
-                    className={`border-collapse table-fixed text-left ${
-                      is30Days ? 'min-w-[2800px] w-full' : 'w-full'
-                    }`}
-                  >
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200">
-                        <th
-                          className={`w-16 min-w-[64px] p-2 text-center text-[11px] font-bold text-slate-500 uppercase border-r border-slate-200 sticky top-0 ${
-                            is30Days ? 'left-0 z-20 bg-slate-100' : 'bg-slate-50 z-10'
-                          }`}
-                        >
-                          Ora
-                        </th>
-                        {dayColumns.map((col) => (
-                          <th
-                            key={col.isoDateStr}
-                            className={`p-2 text-center border-r border-slate-200 last:border-r-0 sticky top-0 z-10 ${
-                              is30Days ? 'w-24 min-w-[96px]' : ''
-                            } ${col.isToday ? 'bg-blue-50/70' : 'bg-slate-50'}`}
-                          >
-                            <div className="flex flex-col items-center justify-center">
-                              <span
-                                className={`text-xs font-bold ${
-                                  col.isToday ? 'text-blue-700' : 'text-slate-800'
-                                }`}
-                              >
-                                {col.dayLabel}
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-medium font-mono">
-                                {col.subLabel}
-                              </span>
-                            </div>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {/* Optional All-Day / Unscheduled row if any items have no specific hour */}
-                      {(() => {
-                        const unscheduledEvents = filteredEvents.filter(e => isNaN(new Date(e.start).getTime()));
-                        const unscheduledTodos = filteredTodos.filter(t => !t.dueDate || isNaN(new Date(t.dueDate).getTime()));
-                        if (unscheduledEvents.length === 0 && unscheduledTodos.length === 0) return null;
-
-                        return (
-                          <tr className="border-b-2 border-slate-200 bg-slate-50/80">
-                            <td
-                              className={`w-16 min-w-[64px] p-1.5 text-center text-[10px] font-bold text-slate-500 uppercase border-r border-slate-200 align-top ${
-                                is30Days ? 'sticky left-0 z-10 bg-slate-100' : 'bg-slate-50'
-                              }`}
-                            >
-                              Tutto il giorno
-                            </td>
-                            {dayColumns.map((col, colIdx) => {
-                              const colUnscheduledTodos = colIdx === 0 ? unscheduledTodos : [];
-                              const colUnscheduledEvents = colIdx === 0 ? unscheduledEvents : [];
-                              return (
-                                <td
-                                  key={'allday-' + col.isoDateStr}
-                                  className="p-1 border-r border-slate-200 last:border-r-0 align-top bg-slate-50/40"
-                                >
-                                  {colUnscheduledEvents.map(evt => (
-                                    <div
-                                      key={evt.id}
-                                      role="button"
-                                      tabIndex={0}
-                                      aria-label="Modifica evento"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openEditEvent(evt);
-                                      }}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                          e.preventDefault();
-                                          openEditEvent(evt);
-                                        }
-                                      }}
-                                      className="p-1 mb-1 rounded border border-blue-200 bg-blue-50/80 text-xs text-left cursor-pointer flex items-center justify-between gap-1"
-                                      title="Clicca per modificare l'evento"
-                                    >
-                                      <div className="font-bold text-blue-900 truncate">{evt.title}</div>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openEditEvent(evt);
-                                        }}
-                                        className="text-slate-400 hover:text-blue-600 p-0.5 rounded transition-colors shrink-0"
-                                        title="Modifica evento"
-                                        aria-label="Modifica evento"
-                                      >
-                                        <Pencil size={11} />
-                                      </button>
-                                    </div>
-                                  ))}
-                                  {colUnscheduledTodos.map(todo => (
-                                    <div
-                                      key={todo.id}
-                                      role="button"
-                                      tabIndex={0}
-                                      aria-label="Modifica attività"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openEditTodo(todo);
-                                      }}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                          e.preventDefault();
-                                          openEditTodo(todo);
-                                        }
-                                      }}
-                                      className="p-1 mb-1 rounded border border-amber-200 bg-amber-50/80 text-xs text-left cursor-pointer flex items-center justify-between gap-1"
-                                      title="Clicca per modificare attività"
-                                    >
-                                      <div className="font-bold text-amber-900 truncate">{todo.text}</div>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openEditTodo(todo);
-                                        }}
-                                        className="text-slate-400 hover:text-blue-600 p-0.5 rounded transition-colors shrink-0"
-                                        title="Modifica attività"
-                                        aria-label="Modifica attività"
-                                      >
-                                        <Pencil size={11} />
-                                      </button>
-                                    </div>
-                                  ))}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        );
-                      })()}
-
-                      {hourSlots.map((hourStr) => {
-                        const hourNum = parseInt(hourStr.split(':')[0], 10);
-                        return (
-                          <tr
-                            key={hourStr}
-                            className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/20"
-                          >
-                            <td
-                              className={`w-16 min-w-[64px] p-1.5 text-center font-mono text-[11px] font-bold text-slate-400 border-r border-slate-200 align-top select-none ${
-                                is30Days ? 'sticky left-0 z-10 bg-slate-100' : 'bg-slate-50/60'
-                              }`}
-                            >
-                              {hourStr}
-                            </td>
-                            {dayColumns.map((col) => {
-                              const colEvents = filteredEvents.filter(
-                                e => isSameDay(new Date(e.start), col.date) && new Date(e.start).getHours() === hourNum
-                              );
-                              const colTodos = filteredTodos.filter(
-                                t => t.dueDate && isSameDay(new Date(t.dueDate), col.date) && new Date(t.dueDate).getHours() === hourNum
-                              );
-                              const hasItems = colEvents.length > 0 || colTodos.length > 0;
-
-                              return (
-                                <td
-                                  key={col.isoDateStr + hourStr}
-                                  className={`p-1 border-r border-slate-100 last:border-r-0 align-top transition-colors min-h-[48px] h-12 ${
-                                    col.isToday ? 'bg-blue-50/10' : ''
-                                  } ${hasItems ? 'bg-slate-50/50' : ''}`}
-                                >
-                                  <div className="space-y-1">
-                                    {colEvents.map(evt => {
-                                      const timeRange = formatTimeRange(evt.start, evt.end);
-                                      return (
-                                        <div
-                                          key={evt.id}
-                                          role="button"
-                                          tabIndex={0}
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            openEditEvent(evt);
-                                          }}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter' || e.key === ' ') {
-                                              e.preventDefault();
-                                              openEditEvent(evt);
-                                            }
-                                          }}
-                                          className="group relative p-1.5 rounded-lg border border-slate-200 bg-white hover:border-blue-400 hover:shadow-xs transition-all cursor-pointer text-left shadow-2xs"
-                                          title="Clicca per modificare l'evento"
-                                        >
-                                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                                            <span className="font-mono text-[10px] font-bold text-blue-700 truncate">
-                                              {timeRange || hourStr}
-                                            </span>
-                                            <div className="flex items-center gap-0.5 shrink-0">
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  openEditEvent(evt);
-                                                }}
-                                                className="text-slate-400 hover:text-blue-600 p-0.5 rounded transition-colors"
-                                                title="Modifica evento"
-                                                aria-label="Modifica evento"
-                                              >
-                                                <Pencil size={11} />
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  onDeleteEvent(evt.id);
-                                                }}
-                                                className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors"
-                                                title="Elimina evento"
-                                                aria-label="Elimina evento"
-                                              >
-                                                <Trash2 size={11} />
-                                              </button>
-                                            </div>
-                                          </div>
-                                          <div className="font-bold text-xs text-slate-900 leading-tight line-clamp-2">
-                                            {evt.title}
-                                          </div>
-                                          {evt.course && (
-                                            <div className="text-[10px] font-semibold text-slate-600 truncate mt-0.5">
-                                              {evt.course}
-                                            </div>
-                                          )}
-                                          {evt.location && (
-                                            <div className="flex items-center gap-0.5 text-[9px] text-slate-500 mt-0.5 truncate">
-                                              <MapPin size={9} className="text-rose-500 shrink-0" />
-                                              <span className="truncate">{evt.location}</span>
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    })}
-
-                                    {colTodos.map(todo => {
-                                      const todoTime = todo.dueDate
-                                        ? new Date(todo.dueDate).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
-                                        : '';
-                                      return (
-                                        <div
-                                          key={todo.id}
-                                          role="button"
-                                          tabIndex={0}
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            openEditTodo(todo);
-                                          }}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter' || e.key === ' ') {
-                                              e.preventDefault();
-                                              openEditTodo(todo);
-                                            }
-                                          }}
-                                          className={`group relative p-1.5 rounded-lg border text-left cursor-pointer transition-all shadow-2xs ${
-                                            todo.completed
-                                              ? 'bg-slate-50 border-slate-200 opacity-60'
-                                              : 'bg-amber-50/50 border-amber-200 hover:border-amber-400 hover:shadow-xs'
-                                          }`}
-                                          title="Clicca per modificare attività"
-                                        >
-                                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                                            <span className="font-mono text-[10px] font-bold text-amber-800 truncate">
-                                              {todoTime || 'Attività'}
-                                            </span>
-                                            <div className="flex items-center gap-0.5 shrink-0">
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  onToggleTodo?.(todo.id);
-                                                }}
-                                                className="text-slate-400 hover:text-blue-600 p-0.5 rounded transition-colors"
-                                                title={todo.completed ? 'Segna come non completata' : 'Segna come completata'}
-                                              >
-                                                {todo.completed ? (
-                                                  <CheckSquare size={11} className="text-emerald-600" />
-                                                ) : (
-                                                  <Square size={11} className="text-slate-400" />
-                                                )}
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  openEditTodo(todo);
-                                                }}
-                                                className="text-slate-400 hover:text-blue-600 p-0.5 rounded transition-colors"
-                                                title="Modifica attività"
-                                                aria-label="Modifica attività"
-                                              >
-                                                <Pencil size={11} />
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  onDeleteTodo?.(todo.id);
-                                                }}
-                                                className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors"
-                                                title="Elimina attività"
-                                                aria-label="Elimina attività"
-                                              >
-                                                <Trash2 size={11} />
-                                              </button>
-                                            </div>
-                                          </div>
-                                          <div
-                                            className={`font-bold text-xs leading-tight line-clamp-2 ${
-                                              todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
-                                            }`}
-                                          >
-                                            {todo.text}
-                                          </div>
-                                          {todo.course && (
-                                            <div className="text-[10px] font-semibold text-slate-600 truncate mt-0.5">
-                                              {todo.course}
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                );
+              })}
             </div>
-          );
-        })()
+          </div>
+        </div>
       )}
 
       {/* Manual Add Event Modal */}
@@ -1015,20 +1466,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Insegnamento
-                </label>
-                <input
-                  type="text"
-                  value={newCourse}
-                  onChange={(e) => setNewCourse(e.target.value)}
-                  placeholder="Es. Basi di Dati"
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data *</label>
                   <input
@@ -1040,7 +1478,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Inizio</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Inizio</label>
                   <input
                     type="time"
                     value={newStartTime}
@@ -1048,42 +1486,77 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Fine</label>
-                  <input
-                    type="time"
-                    value={newEndTime}
-                    onChange={(e) => setNewEndTime(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Categoria</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value as EventCategory)}
-                    className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="lezione">Lezione</option>
-                    <option value="prova_itinere">Prova in Itinere</option>
-                    <option value="esame">Esame</option>
-                    <option value="scadenza_admin">Scadenza Admin</option>
-                    <option value="ricevimento">Ricevimento</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Aula / Luogo</label>
-                  <input
-                    type="text"
-                    value={newLocation}
-                    onChange={(e) => setNewLocation(e.target.value)}
-                    placeholder="Es. Aula C2"
-                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+              {/* Collapsible Dropdown for Secondary Fields */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAddEventDetailsOpen(!addEventDetailsOpen)}
+                  aria-expanded={addEventDetailsOpen}
+                  className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 hover:text-blue-700 py-1.5 px-2.5 rounded-lg bg-slate-50 border border-slate-200 transition-colors"
+                >
+                  <span>Dettagli</span>
+                  <ChevronDown
+                    size={14}
+                    aria-hidden="true"
+                    className={`transform transition-transform ${addEventDetailsOpen ? 'rotate-180' : ''}`}
                   />
-                </div>
+                </button>
+
+                {addEventDetailsOpen && (
+                  <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Fine</label>
+                      <input
+                        type="time"
+                        value={newEndTime}
+                        onChange={(e) => setNewEndTime(e.target.value)}
+                        className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                        Insegnamento
+                      </label>
+                      <input
+                        type="text"
+                        value={newCourse}
+                        onChange={(e) => setNewCourse(e.target.value)}
+                        placeholder="Es. Basi di Dati"
+                        className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Categoria</label>
+                        <select
+                          value={newCategory}
+                          onChange={(e) => setNewCategory(e.target.value as EventCategory)}
+                          className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="lezione">Lezione</option>
+                          <option value="prova_itinere">Prova in Itinere</option>
+                          <option value="esame">Esame</option>
+                          <option value="scadenza_admin">Scadenza Admin</option>
+                          <option value="ricevimento">Ricevimento</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Aula / Luogo</label>
+                        <input
+                          type="text"
+                          value={newLocation}
+                          onChange={(e) => setNewLocation(e.target.value)}
+                          placeholder="Es. Aula C2"
+                          className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 flex justify-end gap-2 border-t border-slate-200 mt-3">
@@ -1125,19 +1598,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Insegnamento
-                </label>
-                <input
-                  type="text"
-                  value={editEventCourse}
-                  onChange={(e) => setEditEventCourse(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data *</label>
                   <input
@@ -1149,7 +1610,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Inizio</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Inizio</label>
                   <input
                     type="time"
                     value={editEventStartTime}
@@ -1157,68 +1618,118 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Fine</label>
-                  <input
-                    type="time"
-                    value={editEventEndTime}
-                    onChange={(e) => setEditEventEndTime(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Categoria</label>
-                  <select
-                    value={editEventCategory}
-                    onChange={(e) => setEditEventCategory(e.target.value as EventCategory)}
-                    className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="lezione">Lezione</option>
-                    <option value="prova_itinere">Prova in Itinere</option>
-                    <option value="esame">Esame</option>
-                    <option value="scadenza_admin">Scadenza Admin</option>
-                    <option value="ricevimento">Ricevimento</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Aula / Luogo</label>
-                  <input
-                    type="text"
-                    value={editEventLocation}
-                    onChange={(e) => setEditEventLocation(e.target.value)}
-                    placeholder="Es. Aula C2"
-                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Descrizione</label>
-                <textarea
-                  rows={2}
-                  value={editEventDescription}
-                  onChange={(e) => setEditEventDescription(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200 mt-3">
+              {/* Collapsible Dropdown for Secondary Details */}
+              <div className="pt-1">
                 <button
                   type="button"
-                  onClick={() => setEditingEvent(null)}
-                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium"
+                  onClick={() => setEditEventDetailsOpen(!editEventDetailsOpen)}
+                  aria-expanded={editEventDetailsOpen}
+                  className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 hover:text-blue-700 py-1.5 px-2.5 rounded-lg bg-slate-50 border border-slate-200 transition-colors"
                 >
-                  Annulla
+                  <span>Dettagli</span>
+                  <ChevronDown
+                    size={14}
+                    aria-hidden="true"
+                    className={`transform transition-transform ${editEventDetailsOpen ? 'rotate-180' : ''}`}
+                  />
                 </button>
+
+                {editEventDetailsOpen && (
+                  <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Fine</label>
+                      <input
+                        type="time"
+                        value={editEventEndTime}
+                        onChange={(e) => setEditEventEndTime(e.target.value)}
+                        className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                        Insegnamento
+                      </label>
+                      <input
+                        type="text"
+                        value={editEventCourse}
+                        onChange={(e) => setEditEventCourse(e.target.value)}
+                        className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Categoria</label>
+                        <select
+                          value={editEventCategory}
+                          onChange={(e) => setEditEventCategory(e.target.value as EventCategory)}
+                          className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="lezione">Lezione</option>
+                          <option value="prova_itinere">Prova in Itinere</option>
+                          <option value="esame">Esame</option>
+                          <option value="scadenza_admin">Scadenza Admin</option>
+                          <option value="ricevimento">Ricevimento</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Aula / Luogo</label>
+                        <input
+                          type="text"
+                          value={editEventLocation}
+                          onChange={(e) => setEditEventLocation(e.target.value)}
+                          placeholder="Es. Aula C2"
+                          className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Descrizione</label>
+                      <textarea
+                        rows={2}
+                        value={editEventDescription}
+                        onChange={(e) => setEditEventDescription(e.target.value)}
+                        className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 flex justify-between items-center border-t border-slate-200 mt-3">
                 <button
-                  type="submit"
-                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs"
+                  type="button"
+                  onClick={() => {
+                    if (editingEvent && onDeleteEvent) {
+                      onDeleteEvent(editingEvent.id);
+                    }
+                    setEditingEvent(null);
+                  }}
+                  className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-bold text-xs flex items-center gap-1 transition-colors"
+                  title="Elimina evento"
                 >
-                  Salva Modifiche
+                  <Trash2 size={13} aria-hidden="true" />
+                  <span>Elimina</span>
                 </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingEvent(null)}
+                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs"
+                  >
+                    Salva Modifiche
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -1294,20 +1805,36 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 </label>
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200 mt-3">
+              <div className="pt-2 flex justify-between items-center border-t border-slate-200 mt-3">
                 <button
                   type="button"
-                  onClick={() => setEditingTodo(null)}
-                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium"
+                  onClick={() => {
+                    if (editingTodo && onDeleteTodo) {
+                      onDeleteTodo(editingTodo.id);
+                    }
+                    setEditingTodo(null);
+                  }}
+                  className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-bold text-xs flex items-center gap-1 transition-colors"
+                  title="Elimina attività"
                 >
-                  Annulla
+                  <Trash2 size={13} aria-hidden="true" />
+                  <span>Elimina</span>
                 </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs"
-                >
-                  Salva Modifiche
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingTodo(null)}
+                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs"
+                  >
+                    Salva Modifiche
+                  </button>
+                </div>
               </div>
             </form>
           </div>

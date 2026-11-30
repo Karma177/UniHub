@@ -1,3 +1,2 @@
-npm.cmd run build; npx.cmd tsx server/index.ts
-
+CAN
 npm.cmd run dev

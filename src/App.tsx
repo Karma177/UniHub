@@ -16,6 +16,7 @@ import {
   INITIAL_CLIPBOARD
 } from './data/mockData';
 import { Sparkles, Check, Info, Shield, Layers } from 'lucide-react';
+import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 
 export const App: React.FC = () => {
   // Browser simulator state
@@ -123,6 +124,91 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
     localStorage.setItem('unihub_gemini_key', geminiApiKey);
   }, [geminiApiKey]);
 
+  // Sincronizzazione automatica periodica in background (ogni 15 minuti)
+  useEffect(() => {
+    const SYNC_INTERVAL_MS = 15 * 60 * 1000; // 15 minuti
+
+    const syncAllFeeds = async () => {
+      console.log('[UniHub Auto-Sync] 🔄 Sincronizzazione automatica feed in background (intervallo 15 minuti)...');
+
+      // 1. Google Calendar sync se connesso e token valido
+      if (sources.googleConnected && sources.googleAccessToken) {
+        try {
+          const gcalEvents = await fetchGoogleCalendarEvents(sources.googleAccessToken);
+          if (gcalEvents && gcalEvents.length >= 0) {
+            setEvents(prev => {
+              const nonGoogle = prev.filter(e => e.source !== 'google');
+              return [...gcalEvents, ...nonGoogle];
+            });
+            console.log(`[UniHub Auto-Sync] ✅ Google Calendar: sincronizzati ${gcalEvents.length} eventi`);
+          }
+        } catch (err: any) {
+          console.warn('[UniHub Auto-Sync] ⚠️ Errore sincronizzazione Google Calendar:', err.message);
+        }
+      }
+
+      // 2. Feed iCal Teams
+      if (sources.icsFeeds && sources.icsFeeds.length > 0) {
+        for (const feed of sources.icsFeeds) {
+          try {
+            let res;
+            if (feed.url.includes('/api/mock/teams.ics') || feed.id === 'feed-demo-teams') {
+              const mockRes = await fetch('/api/mock/teams.ics');
+              const icsText = await mockRes.text();
+              res = await fetch('/api/ical/parse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ rawIcs: icsText })
+              });
+            } else {
+              res = await fetch('/api/ical/parse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: feed.url })
+              });
+            }
+
+            if (res.ok) {
+              const data = await res.json();
+              if (data.events && data.events.length > 0) {
+                setEvents(prev => {
+                  const existingIds = new Set(prev.map(e => e.id));
+                  const fresh = data.events.filter((e: any) => !existingIds.has(e.id));
+                  return [...fresh, ...prev];
+                });
+                console.log(`[UniHub Auto-Sync] ✅ Feed "${feed.name}": sincronizzati ${data.events.length} eventi`);
+              }
+            }
+          } catch (feedErr: any) {
+            console.warn(`[UniHub Auto-Sync] ⚠️ Errore sincronizzazione feed "${feed.name}":`, feedErr.message);
+          }
+        }
+
+        // Aggiorna timestamp di ultimo aggiornamento dei feed
+        setSources(prev => ({
+          ...prev,
+          icsFeeds: prev.icsFeeds.map(f => ({
+            ...f,
+            lastUpdated: new Date().toISOString()
+          }))
+        }));
+      }
+    };
+
+    // Sincronizzazione iniziale all'avvio dopo 1.5 secondi
+    const initialTimer = setTimeout(() => {
+      syncAllFeeds();
+    }, 1500);
+
+    // Timer periodico ogni 15 minuti
+    const intervalId = setInterval(syncAllFeeds, SYNC_INTERVAL_MS);
+
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(intervalId);
+    };
+  }, [sources.googleConnected, sources.googleAccessToken, sources.icsFeeds.length]);
+
   // Toast handler
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -173,6 +259,15 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
   const handleScanRequest = async () => {
     setIsScanning(true);
     const { text, title, url } = getActiveTabContentText();
+    const userConfiguredKey = geminiApiKey?.trim();
+
+    console.log('[UniHub AI Scan] 🚀 Avvio scansione pagina:', { title, url });
+    console.log(
+      '[UniHub AI Scan] 🔑 Chiave inviata al server:',
+      userConfiguredKey
+        ? `Configurata dall'utente nelle Fonti (prefisso: ${userConfiguredKey.slice(0, 6)}...${userConfiguredKey.slice(-4)})`
+        : 'Nessuna chiave inserita nelle Fonti UI'
+    );
 
     try {
       const response = await fetch('/api/scan', {
@@ -182,21 +277,31 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
           text,
           pageTitle: title,
           pageUrl: url,
-          apiKey: geminiApiKey || undefined
+          apiKey: userConfiguredKey || undefined
         })
       });
 
       if (!response.ok) {
-        throw new Error('Errore durante la scansione della pagina');
+        const errorJson = await response.json().catch(() => ({}));
+        console.error('[UniHub AI Scan] ❌ Errore HTTP dal backend:', response.status, errorJson);
+        throw new Error(errorJson.message || errorJson.error || 'Errore durante la scansione della pagina');
       }
 
       const result: AiScanResult = await response.json();
+      console.log('[UniHub AI Scan] ✅ Scansione completata con successo!', {
+        motoreUsato: result.engineUsed,
+        eventiEstratti: result.detectedEvents?.length || 0,
+        riassunto: result.summary,
+        eventi: result.detectedEvents
+      });
+
       setScanResult(result);
 
       if (!isExtensionOpen) {
         setIsExtensionOpen(true);
       }
     } catch (err: any) {
+      console.error('[UniHub AI Scan] ❌ Eccezione durante la scansione:', err);
       showToast('Errore durante la scansione: ' + (err.message || 'Errore di rete'));
     } finally {
       setIsScanning(false);
@@ -279,6 +384,19 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
               setGeminiApiKey={setGeminiApiKey}
               onToastMessage={showToast}
               onClosePanel={() => setIsExtensionOpen(false)}
+              onTogglePopout={() => {
+                const w = 395;
+                const h = 640;
+                const left = window.screen.width - w - 20;
+                const top = 60;
+                window.open(
+                  '/sidepanel.html?mode=popup',
+                  'UniHubPopout',
+                  `width=${w},height=${h},top=${top},left=${left},resizable=yes,scrollbars=no`
+                );
+                setIsExtensionOpen(false);
+                showToast('Aperto in finestra fluttuante (la sidebar è stata chiusa)');
+              }}
             />
           </div>
         )}

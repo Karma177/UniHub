@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UnifiedNotification, PortalType } from '../../types';
-import { Bell, CheckCheck, Plus, Copy, CalendarPlus, Check, ArrowLeft } from 'lucide-react';
+import { CheckCheck, CheckSquare, Copy, Calendar, Check, ArrowLeft, BookOpen, Users, Mail } from 'lucide-react';
 
 interface UnifiedNotificationsViewProps {
   notifications: UnifiedNotification[];
@@ -22,7 +22,6 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
   onBackToCalendar
 }) => {
   const [filterPortal, setFilterPortal] = useState<string>('all');
-  const [onlyUnread, setOnlyUnread] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Strictly filter out any Alice or Valutami notifications
@@ -31,7 +30,6 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
   );
 
   const filtered = allowedNotifications.filter(n => {
-    if (onlyUnread && n.isRead) return false;
     if (filterPortal === 'all') return true;
     return n.portal === filterPortal;
   });
@@ -83,63 +81,97 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
 
   return (
     <div className="space-y-3 font-sans">
-      {/* Notifications Header */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
+      {/* Compact Toolbar: Back + Portal Icon Filters + Mark All Read Icon */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-1.5">
           {onBackToCalendar && (
             <button
+              type="button"
               onClick={onBackToCalendar}
-              className="text-slate-600 hover:text-blue-700 p-1 -ml-1 rounded-lg hover:bg-slate-100 transition-colors"
+              className="text-slate-600 hover:text-blue-700 p-1.5 -ml-1 rounded-lg hover:bg-slate-100 transition-colors"
               title="Torna al Calendario"
               aria-label="Torna al Calendario"
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size={16} aria-hidden="true" />
             </button>
           )}
-          <div className="flex items-center gap-1.5">
-            <Bell size={16} className="text-blue-600 shrink-0" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-              Centro Notifiche ({filtered.length})
-            </h2>
+
+          <div
+            role="group"
+            aria-label="Filtra notifiche per portale"
+            className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200"
+          >
+            <button
+              type="button"
+              onClick={() => setFilterPortal('all')}
+              aria-label="Tutti"
+              title="Tutti"
+              aria-pressed={filterPortal === 'all'}
+              className={`px-2 py-1 rounded-md text-xs font-semibold transition-colors ${
+                filterPortal === 'all'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              Tutti
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterPortal('Moodle')}
+              aria-label="Moodle"
+              title="Moodle"
+              aria-pressed={filterPortal === 'Moodle'}
+              className={`p-1.5 rounded-md transition-colors flex items-center justify-center ${
+                filterPortal === 'Moodle'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <BookOpen size={14} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterPortal('Teams')}
+              aria-label="Teams"
+              title="Teams"
+              aria-pressed={filterPortal === 'Teams'}
+              className={`p-1.5 rounded-md transition-colors flex items-center justify-center ${
+                filterPortal === 'Teams'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Users size={14} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterPortal('Email')}
+              aria-label="Email"
+              title="Email"
+              aria-pressed={filterPortal === 'Email'}
+              className={`p-1.5 rounded-md transition-colors flex items-center justify-center ${
+                filterPortal === 'Email'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Mail size={14} aria-hidden="true" />
+            </button>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={onMarkAllAsRead}
-          className="text-xs text-blue-700 hover:text-blue-900 font-bold flex items-center gap-1 transition-colors"
+          aria-label="Segna tutti letti"
+          title="Segna tutti letti"
+          className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 transition-colors flex items-center justify-center shrink-0"
         >
-          <CheckCheck size={14} />
-          <span>Segna tutti letti</span>
+          <CheckCheck size={15} aria-hidden="true" />
         </button>
-      </div>
-
-      {/* Filter bar - Portal options without Alice and Valutami */}
-      <div className="flex items-center justify-between gap-2 text-xs overflow-x-auto pb-0.5">
-        <div className="flex items-center gap-1.5">
-          {['all', 'Moodle', 'Teams', 'Email'].map((p) => (
-            <button
-              key={p}
-              onClick={() => setFilterPortal(p)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                filterPortal === p
-                  ? 'bg-blue-600 text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {p === 'all' ? 'Tutti' : p}
-            </button>
-          ))}
-        </div>
-
-        <label className="flex items-center gap-1.5 text-xs text-slate-700 font-medium cursor-pointer shrink-0">
-          <input
-            type="checkbox"
-            checked={onlyUnread}
-            onChange={(e) => setOnlyUnread(e.target.checked)}
-            className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-          />
-          <span>Non letti</span>
-        </label>
       </div>
 
       {/* Notification items */}
@@ -196,48 +228,59 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
                 {item.excerpt}
               </p>
 
-              {/* Action row */}
+              {/* Icon-Only Action Row */}
               <div className="flex items-center justify-between border-t border-slate-200/80 pt-2 text-xs">
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={() => onCreateTodoFromNotification(item)}
-                    className="text-blue-700 hover:text-blue-900 font-bold flex items-center gap-1 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg transition-colors border border-blue-200"
+                    aria-label="Crea To-Do"
+                    title="Crea To-Do"
+                    className="text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 p-1.5 rounded-lg transition-colors border border-blue-200 flex items-center justify-center"
                   >
-                    <Plus size={13} /> Crea To-Do
+                    <CheckSquare size={14} aria-hidden="true" />
                   </button>
 
                   {item.suggestedAction?.type === 'add_event' && (
                     <button
+                      type="button"
                       onClick={() => onAddEventFromNotification(item)}
-                      className="text-emerald-800 hover:text-emerald-950 font-bold flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg transition-colors border border-emerald-200"
+                      aria-label="Aggiungi a Calendario"
+                      title={item.suggestedAction.label || 'Aggiungi a Calendario'}
+                      className="text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 p-1.5 rounded-lg transition-colors border border-emerald-200 flex items-center justify-center"
                     >
-                      <CalendarPlus size={13} /> {item.suggestedAction.label}
+                      <Calendar size={14} aria-hidden="true" />
                     </button>
                   )}
 
                   <button
+                    type="button"
                     onClick={() => handleCopy(item.id, `${item.title}: ${item.excerpt}`)}
-                    className="text-slate-600 hover:text-slate-900 font-semibold flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-100 transition-colors"
-                    title="Copia negli appunti"
+                    aria-label={copiedId === item.id ? 'Copiato' : 'Copia'}
+                    title={copiedId === item.id ? 'Copiato!' : 'Copia'}
+                    className={`p-1.5 rounded-lg transition-colors flex items-center justify-center ${
+                      copiedId === item.id
+                        ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent'
+                    }`}
                   >
                     {copiedId === item.id ? (
-                      <span className="text-emerald-700 flex items-center gap-1 font-bold">
-                        <Check size={13} /> Copiato!
-                      </span>
+                      <Check size={14} aria-hidden="true" />
                     ) : (
-                      <span className="flex items-center gap-1">
-                        <Copy size={13} /> Copia
-                      </span>
+                      <Copy size={14} aria-hidden="true" />
                     )}
                   </button>
                 </div>
 
                 {!item.isRead && (
                   <button
+                    type="button"
                     onClick={() => onMarkAsRead(item.id)}
-                    className="text-slate-600 hover:text-slate-900 font-semibold text-xs transition-colors"
+                    aria-label="Segna letto"
+                    title="Segna letto"
+                    className="text-slate-600 hover:text-blue-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors flex items-center justify-center"
                   >
-                    Segna letto
+                    <Check size={14} aria-hidden="true" />
                   </button>
                 )}
               </div>

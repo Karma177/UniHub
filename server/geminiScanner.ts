@@ -16,14 +16,28 @@ const italianMonths: Record<string, number> = {
 
 export async function scanPageContent(payload: ScanRequestPayload): Promise<AiScanResult> {
   const { text, pageTitle = '', pageUrl = '', apiKey } = payload;
-  const geminiApiKey = apiKey || process.env.GEMINI_API_KEY;
+  const userConfiguredKey = apiKey?.trim();
+  
+  // Priorità assoluta alla chiave inserita dall'utente nella configurazione Motore AI (Fonti)
+  const geminiApiKey = userConfiguredKey || process.env.GEMINI_API_KEY;
+
+  if (userConfiguredKey) {
+    console.log(`[Gemini Scanner] 🔑 Utilizzo CHIAVE UTENTE dalla configurazione Fonti UI (${userConfiguredKey.slice(0, 6)}...${userConfiguredKey.slice(-4)})`);
+  } else if (process.env.GEMINI_API_KEY) {
+    console.log(`[Gemini Scanner] ⚠️ Nessuna chiave fornita dall'utente nelle Fonti; utilizzo fallback da .env server (${process.env.GEMINI_API_KEY.slice(0, 6)}...)`);
+  } else {
+    console.log(`[Gemini Scanner] ℹ️ Nessuna chiave API trovata; attivazione parser euristico locale.`);
+  }
+
 
   if (geminiApiKey) {
-    try {
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const genAI = new GoogleGenerativeAI(geminiApiKey);
-      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-      const prompt = `Sei un assistente specializzato nell'estrazione di eventi universitari italiani (prove in itinere, appelli, scadenze tasse/iscrizioni, ricevimenti, lezioni straordinarie).
+    const modelsToTry = [
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-3.1-flash-lite'
+    ];
+
+    const prompt = `Sei un assistente specializzato nell'estrazione di eventi universitari italiani (prove in itinere, appelli, scadenze tasse/iscrizioni, ricevimenti, lezioni straordinarie).
 Analizza il seguente testo estratto da una pagina universitaria ("${pageTitle}", URL: "${pageUrl}"):
 
 ---
@@ -32,7 +46,7 @@ ${text}
 
 Restituisci un JSON rigorosamente formattato secondo questo schema:
 {
-  "summary": "Breve riassunto in italiano (max 1 frase)",
+  "summary": "Un riassunto in italiano, il più corto possibile. Massimo 15 parole",
   "events": [
     {
       "title": "Titolo chiaro e sintetico dell'evento (es. Seconda Prova in Itinere)",
@@ -46,23 +60,50 @@ Restituisci un JSON rigorosamente formattato secondo questo schema:
   ]
 }
 
-Se non trovi eventi specifici, restituisci "events": []. Rispondi SOLO con il JSON senza backtick markdown.`;
+Se non trovi eventi specifici, restituisci "events": []. Rispondi SOLO con il JSON.`;
 
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      const responseText = response.text()?.trim() || '{}';
-      const cleanJson = responseText.replace(/^```json/i, '').replace(/^```/i, '').replace(/```$/i, '').trim();
-      const parsed = JSON.parse(cleanJson);
+    for (const model of modelsToTry) {
+      console.log(`[Gemini Scanner] 📡 Invio richiesta a Gemini API (Modello: "${model}", Timeout: 15s)...`);
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`;
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.1
+            }
+          }),
+          signal: AbortSignal.timeout(15000)
+        });
 
-      return {
-        detectedEvents: parsed.events || [],
-        summary: parsed.summary || 'Eventi universitari rilevati con successo via Gemini AI',
-        confidence: 0.95,
-        engineUsed: 'gemini'
-      };
-    } catch (err) {
-      console.warn('Gemini scan failed or fallback needed:', err);
+        if (response.ok) {
+          const data = await response.json();
+          const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '{}';
+          const cleanJson = responseText.replace(/^```json/i, '').replace(/^```/i, '').replace(/```$/i, '').trim();
+          const parsed = JSON.parse(cleanJson);
+
+          console.log(`[Gemini Scanner] ✅ Risposta ricevuta con successo da "${model}"! Eventi estratti: ${parsed.events?.length || 0}`);
+
+          return {
+            detectedEvents: parsed.events || [],
+            summary: parsed.summary || 'Eventi universitari rilevati con successo via Gemini AI',
+            confidence: 0.95,
+            engineUsed: 'gemini'
+          };
+        } else {
+          const errData = await response.json().catch(() => ({}));
+          console.error(`[Gemini Scanner] ❌ Errore risposta da Gemini (Modello: "${model}", Status: ${response.status} ${response.statusText}):`, errData.error?.message || errData.error || response.statusText);
+          console.warn(`[Gemini Scanner] Provo il modello successivo nella catena di fallback...`);
+        }
+      } catch (err: any) {
+        console.error(`[Gemini Scanner] ❌ Errore / timeout durante la chiamata a "${model}":`, err.message || err);
+        console.warn(`[Gemini Scanner] Provo il modello successivo nella catena di fallback...`);
+      }
     }
+    console.warn('[Gemini Scanner] ⚠️ Tutti i modelli cloud hanno fallito o superato il timeout. Attivazione fallback euristico locale.');
   }
 
   // Heuristic rule-based natural language parser for Italian university announcements

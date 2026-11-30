@@ -1,14 +1,17 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Calendar,
   CheckSquare,
+  ClipboardList,
   Sparkles,
   Settings,
-  Bell
+  Bell,
+  ExternalLink,
+  PanelRight
 } from 'lucide-react';
 import { CalendarSourceState } from '../../types';
 
-export type ExtensionView = 'calendar' | 'todos' | 'notifications';
+export type ExtensionView = 'calendar' | 'todos' | 'clipboard' | 'notifications';
 
 interface UniHubHeaderProps {
   activeScreen: ExtensionView;
@@ -19,6 +22,9 @@ interface UniHubHeaderProps {
   onOpenSources: () => void;
   unreadNotificationsCount: number;
   pendingTodosCount: number;
+  snippetsCount?: number;
+  onTogglePopout?: () => void;
+  isPopup?: boolean;
 }
 
 export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
@@ -29,44 +35,69 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
   sources,
   onOpenSources,
   unreadNotificationsCount,
-  pendingTodosCount
+  pendingTodosCount,
+  snippetsCount = 0,
+  onTogglePopout,
+  isPopup = false
 }) => {
+  const tabOrder: Array<'calendar' | 'todos' | 'clipboard'> = ['calendar', 'todos', 'clipboard'];
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const nextIndex =
+        e.key === 'ArrowRight'
+          ? (currentIndex + 1) % tabOrder.length
+          : (currentIndex - 1 + tabOrder.length) % tabOrder.length;
+      setActiveScreen(tabOrder[nextIndex]);
+      tabRefs.current[nextIndex]?.focus();
+    }
+  };
+
   return (
-    <div className="bg-white border-b border-slate-200 p-3.5 select-none">
-      {/* Top row: Brand, Dedicated Notifications Bell Icon, & Sources */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-xs">
+    <div className="bg-white border-b border-slate-200 px-3 py-2 select-none space-y-2">
+      {/* Top row: Brand, SCAN Pill Button, Dedicated Notifications Bell Icon, & Sources */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="w-6 h-6 rounded-lg bg-blue-700 text-white flex items-center justify-center font-bold text-xs shadow-xs">
             U
           </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-900 text-sm tracking-tight">UniHub</span>
-              <span className="text-xs bg-blue-50 text-blue-700 font-bold px-1.5 py-0.5 rounded border border-blue-200">
-                PROTOTIPO
-              </span>
-            </div>
-            <div className="text-xs text-slate-600 font-medium">Estensione Universitaria · UniPi</div>
-          </div>
+          <span className="font-bold text-slate-900 text-xs tracking-tight">UniHub</span>
         </div>
 
-        {/* Action icons: Dedicated Notifications bell & Sources */}
+        {/* Action icons: SCAN + Notifications + Sources */}
         <div className="flex items-center gap-1.5">
+          {/* Compact Accessible AI Scan Button */}
+          <button
+            type="button"
+            onClick={onScanRequest}
+            disabled={isScanning}
+            aria-label="Scansiona pagina corrente per scadenze"
+            title="Scansiona pagina corrente per scadenze"
+            className="bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white font-bold text-[11px] py-1 px-2.5 rounded-lg flex items-center gap-1 shadow-xs transition-all disabled:opacity-60 tracking-wider"
+          >
+            <Sparkles size={13} className={`text-blue-100 ${isScanning ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{isScanning ? 'SCAN...' : 'SCAN'}</span>
+          </button>
+
           {/* Dedicated Header Icon for Notifications Navigation */}
           <button
+            type="button"
             onClick={() => setActiveScreen(activeScreen === 'notifications' ? 'calendar' : 'notifications')}
-            className={`relative p-2 rounded-lg border transition-all flex items-center justify-center ${
+            className={`relative p-1.5 rounded-lg border transition-all flex items-center justify-center ${
               activeScreen === 'notifications'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
+                : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
             }`}
             title="Centro Notifiche & Avvisi (Moodle, Teams, Docenti)"
             aria-label="Centro Notifiche"
+            aria-pressed={activeScreen === 'notifications'}
           >
-            <Bell size={16} />
+            <Bell size={15} aria-hidden="true" />
             {unreadNotificationsCount > 0 && (
               <span
-                className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold font-mono flex items-center justify-center border-2 ${
+                className={`absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-0.5 rounded-full text-[9px] font-bold font-mono flex items-center justify-center border ${
                   activeScreen === 'notifications'
                     ? 'bg-amber-400 text-slate-900 border-white'
                     : 'bg-rose-600 text-white border-white'
@@ -77,76 +108,120 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
             )}
           </button>
 
-          {/* Sources button with active pills */}
+          {/* Sources icon button with status indicator dots */}
           <button
+            type="button"
             onClick={onOpenSources}
-            className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg transition-colors"
-            title="Gestisci fonti (Google Calendar, iCal Teams, Agenda UniPi)"
+            className="flex items-center gap-1 text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-300 px-2 py-1.5 rounded-lg transition-colors"
+            title="Impostazioni sorgenti (Google Calendar, iCal Teams)"
+            aria-label="Impostazioni sorgenti"
           >
-            <div className="flex items-center gap-1">
+            <span className="flex items-center gap-0.5" aria-hidden="true">
               <span
-                className={`w-2 h-2 rounded-full ${
-                  sources.googleConnected ? 'bg-emerald-500' : 'bg-slate-300'
+                className={`w-1.5 h-1.5 rounded-full ${
+                  sources.googleConnected ? 'bg-emerald-600' : 'bg-slate-400'
                 }`}
-                title={sources.googleConnected ? 'Google Calendar collegato' : 'Google Calendar non attivo'}
               />
               <span
-                className={`w-2 h-2 rounded-full ${
-                  sources.icsFeeds.length > 0 ? 'bg-indigo-500' : 'bg-slate-300'
+                className={`w-1.5 h-1.5 rounded-full ${
+                  sources.icsFeeds.length > 0 ? 'bg-indigo-600' : 'bg-slate-400'
                 }`}
-                title={sources.icsFeeds.length > 0 ? 'iCal Teams sincronizzato' : 'Nessun feed iCal'}
               />
-            </div>
-            <span>Fonti</span>
-            <Settings size={13} className="text-slate-500 ml-0.5" />
+            </span>
+            <Settings size={14} className="text-slate-700" aria-hidden="true" />
           </button>
+
+          {/* Popout / Switch mode button to the right of Settings */}
+          {onTogglePopout && (
+            <button
+              type="button"
+              onClick={onTogglePopout}
+              className="p-1.5 text-slate-700 hover:text-blue-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors flex items-center justify-center shrink-0"
+              title={isPopup ? 'Passa alla modalità Sidebar (barra laterale)' : 'Passa alla modalità Finestra fluttuante (Popup toolbar)'}
+              aria-label={isPopup ? 'Passa a Sidebar' : 'Passa a Popup fluttuante'}
+            >
+              {isPopup ? (
+                <PanelRight size={14} aria-hidden="true" />
+              ) : (
+                <ExternalLink size={14} aria-hidden="true" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main Action: AI Scanner Bar */}
-      <div className="mb-3">
+      {/* 3-Tab Icon-Only Compact Navigation (Calendario, To-Do, Clipboard) */}
+      <div
+        role="tablist"
+        aria-label="Navigazione principale"
+        className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200"
+      >
         <button
-          onClick={onScanRequest}
-          disabled={isScanning}
-          className="w-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-xs py-2 px-3 rounded-lg flex items-center justify-between shadow-xs transition-all disabled:opacity-60"
-        >
-          <div className="flex items-center gap-2">
-            <Sparkles size={16} className={`text-blue-200 ${isScanning ? 'animate-spin' : ''}`} />
-            <span>{isScanning ? 'Scansione AI pagina in corso...' : 'Scansiona pagina corrente per scadenze'}</span>
-          </div>
-          <span className="text-xs bg-blue-500 text-white font-bold px-2 py-0.5 rounded font-mono">
-            {isScanning ? 'Analisi...' : 'Scan AI'}
-          </span>
-        </button>
-      </div>
-
-      {/* Screen Selector Tabs (Calendar vs To-Do & Clipboard) - Separated from Notifications */}
-      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-bold">
-        <button
+          ref={(el) => {
+            tabRefs.current[0] = el;
+          }}
+          type="button"
+          role="tab"
+          aria-selected={activeScreen === 'calendar'}
+          aria-label="Calendario"
+          title="Calendario"
           onClick={() => setActiveScreen('calendar')}
-          className={`flex items-center justify-center gap-1.5 py-2 rounded-md transition-all ${
+          onKeyDown={(e) => handleTabKeyDown(e, 0)}
+          className={`flex items-center justify-center gap-1 py-1 rounded-md transition-all ${
             activeScreen === 'calendar'
-              ? 'bg-white text-blue-700 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
+              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/60'
           }`}
         >
-          <Calendar size={14} />
-          <span>1. Calendario</span>
+          <Calendar size={15} aria-hidden="true" />
         </button>
 
         <button
+          ref={(el) => {
+            tabRefs.current[1] = el;
+          }}
+          type="button"
+          role="tab"
+          aria-selected={activeScreen === 'todos'}
+          aria-label="To-Do"
+          title="To-Do"
           onClick={() => setActiveScreen('todos')}
-          className={`flex items-center justify-center gap-1.5 py-2 rounded-md transition-all ${
+          onKeyDown={(e) => handleTabKeyDown(e, 1)}
+          className={`flex items-center justify-center gap-1 py-1 rounded-md transition-all ${
             activeScreen === 'todos'
-              ? 'bg-white text-blue-700 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
+              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/60'
           }`}
         >
-          <CheckSquare size={14} />
-          <span>2. To-Do & Clipboard</span>
+          <CheckSquare size={15} aria-hidden="true" />
           {pendingTodosCount > 0 && (
-            <span className="min-w-4 h-4 px-1 rounded-full bg-amber-100 text-amber-900 text-[10px] flex items-center justify-center font-bold">
+            <span className="min-w-3.5 h-3.5 px-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[9px] flex items-center justify-center font-bold tabular-nums">
               {pendingTodosCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          ref={(el) => {
+            tabRefs.current[2] = el;
+          }}
+          type="button"
+          role="tab"
+          aria-selected={activeScreen === 'clipboard'}
+          aria-label="Clipboard"
+          title="Clipboard"
+          onClick={() => setActiveScreen('clipboard')}
+          onKeyDown={(e) => handleTabKeyDown(e, 2)}
+          className={`flex items-center justify-center gap-1 py-1 rounded-md transition-all ${
+            activeScreen === 'clipboard'
+              ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
+              : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/60'
+          }`}
+        >
+          <ClipboardList size={15} aria-hidden="true" />
+          {snippetsCount > 0 && (
+            <span className="min-w-3.5 h-3.5 px-1 rounded-full bg-slate-200 text-slate-900 border border-slate-300 text-[9px] flex items-center justify-center font-bold tabular-nums">
+              {snippetsCount}
             </span>
           )}
         </button>

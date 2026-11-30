@@ -16,10 +16,15 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
   onCopySuccessToast
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [filterCategory, setFilterCategory] = useState<string>('all');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newText, setNewText] = useState('');
   const [newCategory, setNewCategory] = useState('Template Email');
+
+  const filteredSnippets = snippets.filter(
+    s => filterCategory === 'all' || s.category === filterCategory
+  );
 
   const handleCopy = async (id: string, text: string) => {
     try {
@@ -59,27 +64,43 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-3 font-sans pt-1">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-1">
+    <div className="space-y-3 font-sans">
+      {/* Compact Header with Category Filter & Add Button */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-1.5">
-          <Bookmark size={16} className="text-blue-600 shrink-0" />
+          <Bookmark size={15} className="text-blue-700 shrink-0" aria-hidden="true" />
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-            Clipboard Universitaria ({snippets.length})
+            Clipboard
           </h2>
         </div>
 
-        <button
-          onClick={() => setShowAddForm(!showAddForm)}
-          className="text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded-lg border border-blue-200 flex items-center gap-1 transition-colors"
-        >
-          <Plus size={14} /> Aggiungi
-        </button>
-      </div>
+        <div className="flex items-center gap-1.5">
+          <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            aria-label="Filtra appunti per categoria"
+            title="Filtra appunti per categoria"
+            className="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600"
+          >
+            <option value="all">Tutte</option>
+            <option value="Template Email">Template Email</option>
+            <option value="Link Utili">Link Utili</option>
+            <option value="Codici Accesso">Codici Accesso</option>
+            <option value="Dati Personali">Dati Personali</option>
+            <option value="Altro">Altro</option>
+          </select>
 
-      <p className="text-xs text-slate-600 leading-normal px-1 font-medium">
-        Copia istantaneamente messaggi precompilati, codici corso, matricola e link di aula con un solo clic.
-      </p>
+          <button
+            type="button"
+            onClick={() => setShowAddForm(!showAddForm)}
+            aria-label="Aggiungi appunto"
+            title="Aggiungi appunto"
+            className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-colors shadow-xs"
+          >
+            <Plus size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
 
       {/* Add new snippet form */}
       {showAddForm && (
@@ -128,15 +149,15 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
             <button
               type="button"
               onClick={() => setShowAddForm(false)}
-              className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 rounded-lg text-xs font-semibold"
+              className="px-3 py-1.5 text-slate-700 hover:bg-slate-200 rounded-lg text-xs font-semibold"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs shadow-xs"
+              className="px-3.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg font-bold text-xs shadow-xs"
             >
-              Salva Appunto
+              Salva
             </button>
           </div>
         </form>
@@ -144,62 +165,62 @@ export const ClipboardView: React.FC<ClipboardViewProps> = ({
 
       {/* Snippets list */}
       <div className="space-y-2.5">
-        {snippets.map((snip) => {
-          const isCopied = copiedId === snip.id;
-          return (
-            <div
-              key={snip.id}
-              className="bg-white border border-slate-200 rounded-xl p-3 hover:border-blue-300 transition-all shadow-2xs group"
-            >
-              <div className="flex items-start justify-between gap-2 mb-2">
-                <div>
-                  <div className="font-bold text-xs text-slate-900">{snip.label}</div>
-                  {snip.category && (
-                    <span className="text-xs text-slate-600 uppercase tracking-wider font-bold">
-                      {snip.category}
-                    </span>
-                  )}
+        {filteredSnippets.length === 0 ? (
+          <div className="p-5 text-center text-xs text-slate-600 bg-slate-50 rounded-xl border border-slate-200 font-medium">
+            Nessun appunto
+          </div>
+        ) : (
+          filteredSnippets.map((snip) => {
+            const isCopied = copiedId === snip.id;
+            return (
+              <div
+                key={snip.id}
+                className="bg-white border border-slate-200 border-l-4 border-l-blue-600 rounded-xl p-2.5 hover:border-blue-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out shadow-2xs"
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-xs text-slate-900 break-words leading-snug">{snip.label}</div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(snip.id, snip.text)}
+                      aria-label={isCopied ? 'Copiato' : 'Copia negli appunti'}
+                      title={isCopied ? 'Copiato!' : 'Copia negli appunti'}
+                      className={`p-1.5 rounded-lg flex items-center justify-center transition-all ${
+                        isCopied
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-300'
+                      }`}
+                    >
+                      {isCopied ? (
+                        <Check size={14} aria-hidden="true" />
+                      ) : (
+                        <Copy size={14} aria-hidden="true" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSnippet(snip.id)}
+                      className="text-slate-600 hover:text-rose-700 p-1.5 rounded hover:bg-slate-100 transition-colors"
+                      title="Elimina appunto"
+                      aria-label="Elimina appunto"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handleCopy(snip.id, snip.text)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
-                      isCopied
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
-                    }`}
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check size={13} /> Copiato!
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> Copia
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSnippet(snip.id)}
-                    className="text-slate-500 hover:text-rose-600 p-1 rounded hover:bg-slate-100 transition-colors"
-                    title="Elimina appunto"
-                    aria-label="Elimina appunto"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                {/* Text Preview */}
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-mono text-slate-800 whitespace-pre-wrap line-clamp-3 leading-relaxed">
+                  {snip.text}
                 </div>
               </div>
-
-              {/* Text Preview */}
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs font-mono text-slate-800 whitespace-pre-wrap line-clamp-3 leading-relaxed">
-                {snip.text}
-              </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </div>
   );

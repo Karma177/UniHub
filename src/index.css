@@ -28,3 +28,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Fixed dimensions for floating extension popup to prevent jitter */
+html.extension-popup,
+body.extension-popup {
+  width: 385px !important;
+  min-width: 385px !important;
+  max-width: 385px !important;
+  height: 590px !important;
+  min-height: 590px !important;
+  max-height: 590px !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.extension-popup #root {
+  width: 385px !important;
+  height: 590px !important;
+  overflow: hidden !important;
+}
+

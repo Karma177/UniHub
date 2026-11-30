@@ -36,16 +36,24 @@ app.post('/api/scan', async (req, res) => {
       return res.status(400).json({ error: 'Field "text" is required and must be a string' });
     }
 
+    const hasUserKey = Boolean(apiKey && typeof apiKey === 'string' && apiKey.trim().length > 0);
+    console.log(`\n================== [UniHub Scanner API] ==================`);
+    console.log(`Richiesta ricevuta per: "${pageTitle || 'Senza titolo'}" (${pageUrl || 'Nessun URL'})`);
+    console.log(`Chiave fornita da UI Fonti: ${hasUserKey ? 'SÌ (' + apiKey.trim().slice(0, 6) + '...' + apiKey.trim().slice(-4) + ')' : 'NO'}`);
+
     const result = await scanPageContent({
       text,
       pageTitle,
       pageUrl,
-      apiKey
+      apiKey: apiKey ? String(apiKey).trim() : undefined
     });
+
+    console.log(`Risultato inviato al client: motore=${result.engineUsed}, eventi=${result.detectedEvents?.length || 0}`);
+    console.log(`==========================================================\n`);
 
     res.json(result);
   } catch (err: any) {
-    console.error('Error during AI page scan:', err);
+    console.error('[UniHub Scanner API] Errore critico durante la scansione:', err);
     res.status(500).json({
       error: 'Failed to process page content',
       message: err.message || 'Internal error'

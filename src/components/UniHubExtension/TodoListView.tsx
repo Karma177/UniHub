@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { TodoItem, PriorityLevel } from '../../types';
-import { formatRelativeAcademicTime, formatEventDateTimeHeader } from '../../utils/timeUtils';
-import { CheckSquare, Square, Plus, Trash2, ListTodo, ChevronDown, Pencil, BookOpen } from 'lucide-react';
+import { formatRelativeAcademicTime, formatEventDateTimeHeader, getUrgencyTheme } from '../../utils/timeUtils';
+import { CheckSquare, Square, Plus, Trash2, ListTodo, ChevronDown, Pencil, BookOpen, Flag } from 'lucide-react';
 
 interface TodoListViewProps {
   todos: TodoItem[];
@@ -292,13 +292,12 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
             const isExpanded = expandedTodoIds.has(todo.id);
 
-            let cardAccent = 'border-slate-200 border-l-4 border-l-slate-400 bg-white';
+            const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow);
+            let cardAccent = urgencyInfo.cardAccent;
+            let relPillClass = urgencyInfo.pillClass;
             if (todo.completed) {
-              cardAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50';
-            } else if (todo.priority === 'alta' || relTime?.urgency === 'critical') {
-              cardAccent = 'border-rose-200 border-l-4 border-l-rose-600 bg-white';
-            } else if (todo.priority === 'media' || relTime?.urgency === 'warning') {
-              cardAccent = 'border-amber-200 border-l-4 border-l-amber-500 bg-white';
+              cardAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50 opacity-75';
+              relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
             }
 
             return (

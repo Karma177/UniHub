@@ -7,9 +7,10 @@ import {
   isWithinCalendarViewWindow,
   getCalendarDayColumns,
   isSameDay,
-  getHourSlots
+  getHourSlots,
+  getUrgencyTheme
 } from '../../utils/timeUtils';
-import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen } from 'lucide-react';
+import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, GraduationCap, Clock, Users, FileCheck } from 'lucide-react';
 
 export type { CalendarViewMode };
 
@@ -258,17 +259,34 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const getCategoryBadgeClass = (category: EventCategory) => {
     switch (category) {
       case 'prova_itinere':
-        return 'text-rose-900 bg-rose-100 border-rose-300';
+        return 'text-indigo-900 bg-indigo-50 border-indigo-200';
       case 'esame':
-        return 'text-amber-900 bg-amber-100 border-amber-300';
+        return 'text-slate-900 bg-slate-100 border-slate-300';
       case 'lezione':
-        return 'text-blue-900 bg-blue-100 border-blue-300';
+        return 'text-blue-900 bg-blue-50 border-blue-200';
       case 'scadenza_admin':
-        return 'text-purple-900 bg-purple-100 border-purple-300';
+        return 'text-slate-800 bg-slate-100 border-slate-200';
       case 'ricevimento':
-        return 'text-emerald-900 bg-emerald-100 border-emerald-300';
+        return 'text-teal-950 bg-teal-50 border-teal-200';
       default:
-        return 'text-slate-800 bg-slate-100 border-slate-300';
+        return 'text-slate-800 bg-slate-100 border-slate-200';
+    }
+  };
+
+  const getCategoryIcon = (category: EventCategory) => {
+    switch (category) {
+      case 'prova_itinere':
+        return <GraduationCap size={11} className="shrink-0 text-indigo-700" aria-hidden="true" />;
+      case 'esame':
+        return <FileCheck size={11} className="shrink-0 text-slate-700" aria-hidden="true" />;
+      case 'lezione':
+        return <BookOpen size={11} className="shrink-0 text-blue-700" aria-hidden="true" />;
+      case 'scadenza_admin':
+        return <Clock size={11} className="shrink-0 text-slate-700" aria-hidden="true" />;
+      case 'ricevimento':
+        return <Users size={11} className="shrink-0 text-teal-800" aria-hidden="true" />;
+      default:
+        return <Calendar size={11} className="shrink-0 text-slate-700" aria-hidden="true" />;
     }
   };
 
@@ -680,21 +698,11 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   const relTime = formatRelativeAcademicTime(evt.start, refNow);
                   const dateTimeHeader = formatEventDateTimeHeader(evt.start, evt.end);
                   const timeRange = formatTimeRange(evt.start, evt.end);
+                  const urgencyInfo = getUrgencyTheme(evt.start, refNow);
+                  const cardAccent = urgencyInfo.cardAccent;
+                  const relPillClass = urgencyInfo.pillClass;
                   const hasProximityWarning = relTime.urgency === 'critical' || relTime.urgency === 'warning';
                   const isExpanded = expandedEventIds.has(evt.id);
-
-                  let cardAccent = 'border-slate-200 border-l-4 border-l-blue-600 bg-white';
-                  let relPillClass = 'bg-blue-50 text-blue-900 border-blue-200';
-                  if (relTime.urgency === 'critical') {
-                    cardAccent = 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/30';
-                    relPillClass = 'bg-rose-100 text-rose-900 border-rose-300';
-                  } else if (relTime.urgency === 'warning') {
-                    cardAccent = 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25';
-                    relPillClass = 'bg-amber-100 text-amber-900 border-amber-300';
-                  } else if (relTime.urgency === 'past') {
-                    cardAccent = 'border-slate-300 bg-slate-50/70';
-                    relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
-                  }
 
                   return (
                     <React.Fragment key={`evt-${evt.id}`}>
@@ -725,11 +733,12 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
                       <div className="flex items-center gap-1 shrink-0">
                         <span
-                          className={`text-[10px] font-bold border px-1.5 py-0.5 rounded uppercase ${getCategoryBadgeClass(
+                          className={`text-[10px] font-bold border px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${getCategoryBadgeClass(
                             evt.category
                           )}`}
                         >
-                          {evt.category.replace('_', ' ')}
+                          {getCategoryIcon(evt.category)}
+                          <span>{evt.category.replace('_', ' ')}</span>
                         </span>
                         <button
                           type="button"
@@ -851,24 +860,15 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
             const relTime = todo.dueDate ? formatRelativeAcademicTime(todo.dueDate, refNow) : null;
             const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
             const todoTime = todo.dueDate ? formatTimeRange(todo.dueDate) : '';
-            const hasProximityWarning = relTime ? (relTime.urgency === 'critical' || relTime.urgency === 'warning') : false;
-            const isExpanded = expandedEventIds.has(todo.id);
-
-            let todoAccent = 'border-slate-200 border-l-4 border-l-slate-400 bg-white';
-            let relPillClass = 'bg-blue-50 text-blue-900 border-blue-200';
+            const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow);
+            let todoAccent = urgencyInfo.cardAccent;
+            let relPillClass = urgencyInfo.pillClass;
             if (todo.completed) {
-              todoAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50';
-              relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
-            } else if (todo.priority === 'alta' || relTime?.urgency === 'critical') {
-              todoAccent = 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/25';
-              relPillClass = 'bg-rose-100 text-rose-900 border-rose-300';
-            } else if (todo.priority === 'media' || relTime?.urgency === 'warning') {
-              todoAccent = 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25';
-              relPillClass = 'bg-amber-100 text-amber-900 border-amber-300';
-            } else if (relTime?.urgency === 'past') {
-              todoAccent = 'border-slate-300 bg-slate-50/70';
+              todoAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50 opacity-75';
               relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
             }
+            const hasProximityWarning = relTime ? (relTime.urgency === 'critical' || relTime.urgency === 'warning') : false;
+            const isExpanded = expandedEventIds.has(todo.id);
 
             return (
               <React.Fragment key={`todo-${todo.id}`}>
@@ -889,19 +889,32 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   key={todo.id}
                   className={`border ${todoAccent} rounded-xl p-3 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out`}
                 >
-                  {/* Top line: Relative Countdown Warning + Checkbox (Right) + Edit + Delete */}
+                  {/* Top line: Relative Countdown Warning + Priority Indicator + Checkbox (Right) + Edit + Delete */}
                   <div className="flex items-center justify-between gap-2 mb-1.5">
-                    {relTime ? (
-                      <span
-                        className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
-                      >
-                        {relTime.label}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
-                        Attività
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {relTime ? (
+                        <span
+                          className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
+                        >
+                          {relTime.label}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                          Attività
+                        </span>
+                      )}
+
+                      {/* Separate manual priority indicator (independent from time urgency) */}
+                      {todo.priority === 'alta' && !todo.completed && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
+                          title="Priorità alta (manuale)"
+                        >
+                          <Flag size={10} className="fill-rose-600 text-rose-600" aria-hidden="true" />
+                          <span>Importante</span>
+                        </span>
+                      )}
+                    </div>
 
                     <div className="flex items-center gap-1 shrink-0">
                       {/* Checkbox moved to the RIGHT side */}

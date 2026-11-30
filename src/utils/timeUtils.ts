@@ -60,6 +60,80 @@ export function formatRelativeAcademicTime(
   return { label: `Tra ${calendarDiffDays} giorni`, urgency: 'normal' };
 }
 
+export type UrgencyTheme = 'critical' | 'today' | 'neutral' | 'past';
+
+/**
+ * Single, unified time-based visual urgency scale conforming to WCAG AA:
+ * - ROSSO ('critical'): only for events/deadlines occurring within 1 hour (<60 min) or overdue.
+ * - ARANCIONE ('today'): events occurring today (>60 min away).
+ * - NEUTRO ('neutral'): tomorrow, 2 days, 3 days, 5 days, or unscheduled.
+ */
+export function getUrgencyTheme(
+  isoDateStr?: string | null,
+  now: Date = new Date()
+): {
+  theme: UrgencyTheme;
+  cardAccent: string;
+  pillClass: string;
+} {
+  if (!isoDateStr) {
+    return {
+      theme: 'neutral',
+      cardAccent: 'border-slate-200 border-l-4 border-l-slate-400 bg-white',
+      pillClass: 'bg-slate-100 text-slate-900 border-slate-300'
+    };
+  }
+
+  const target = new Date(isoDateStr).getTime();
+  if (isNaN(target)) {
+    return {
+      theme: 'neutral',
+      cardAccent: 'border-slate-200 border-l-4 border-l-slate-400 bg-white',
+      pillClass: 'bg-slate-100 text-slate-900 border-slate-300'
+    };
+  }
+
+  const nowMs = now.getTime();
+  const diffMs = target - nowMs;
+  const diffMinutes = Math.round(diffMs / (60 * 1000));
+  const targetDate = new Date(isoDateStr);
+  const isToday = now.toDateString() === targetDate.toDateString();
+
+  // Overdue / past
+  if (diffMs < 0) {
+    return {
+      theme: 'past',
+      cardAccent: 'border-slate-200 border-l-4 border-l-slate-400 bg-slate-50/70',
+      pillClass: 'bg-slate-200 text-slate-900 border-slate-300'
+    };
+  }
+
+  // ROSSO: Adesso / Entro 1 ora
+  if (isToday && diffMinutes <= 60) {
+    return {
+      theme: 'critical',
+      cardAccent: 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/30',
+      pillClass: 'bg-rose-100 text-rose-950 border-rose-300'
+    };
+  }
+
+  // ARANCIONE: Oggi (>1 ora)
+  if (isToday) {
+    return {
+      theme: 'today',
+      cardAccent: 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25',
+      pillClass: 'bg-amber-100 text-amber-950 border-amber-300'
+    };
+  }
+
+  // NEUTRO: Tutto il resto (domani, tra 2 giorni, tra 5 giorni, ecc.)
+  return {
+    theme: 'neutral',
+    cardAccent: 'border-slate-200 border-l-4 border-l-blue-600 bg-white',
+    pillClass: 'bg-slate-100 text-slate-900 border-slate-300'
+  };
+}
+
 export function formatTimeRange(startIso?: string | null, endIso?: string | null): string {
   if (!startIso) return '';
   const dStart = new Date(startIso);

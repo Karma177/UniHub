@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CalendarSourceState, CalendarEvent } from '../../types';
-import { connectGoogleCalendar, fetchGoogleCalendarEvents } from '../../utils/googleCalendar';
+import { connectGoogleCalendar, fetchGoogleCalendarEvents, getExtensionOAuthRedirectUri } from '../../utils/googleCalendar';
 import {
   X,
   Calendar,
@@ -15,7 +15,8 @@ import {
   ShieldCheck,
   Sparkles,
   PanelRight,
-  AppWindow
+  AppWindow,
+  Copy
 } from 'lucide-react';
 
 interface SourcesModalProps {
@@ -49,6 +50,8 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
   const [isSyncingGcal, setIsSyncingGcal] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [gcalSuccessToast, setGcalSuccessToast] = useState<string | null>(null);
+  const [copiedRedirectUri, setCopiedRedirectUri] = useState(false);
+  const redirectUri = getExtensionOAuthRedirectUri();
   const [extensionLaunchMode, setExtensionLaunchMode] = useState<'sidebar' | 'popup'>(() => {
     try {
       const saved = localStorage.getItem('unihub_launch_mode');
@@ -318,13 +321,42 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
               </button>
             </div>
 
+            {redirectUri && !sources.googleConnected && (
+              <div className="mt-2.5 p-2.5 bg-slate-100 rounded-lg border border-slate-200 text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-800 text-[11px]">
+                    Redirect URI estensione per Google Cloud Console:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(redirectUri);
+                      setCopiedRedirectUri(true);
+                      setTimeout(() => setCopiedRedirectUri(false), 2000);
+                    }}
+                    className="text-[10px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 hover:scale-105 active:scale-95 transition-transform"
+                    title="Copia Redirect URI"
+                  >
+                    {copiedRedirectUri ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                    <span>{copiedRedirectUri ? 'Copiato!' : 'Copia URI'}</span>
+                  </button>
+                </div>
+                <div className="font-mono text-[10px] text-slate-700 bg-white p-1.5 rounded border border-slate-300 break-all select-all">
+                  {redirectUri}
+                </div>
+                <div className="text-[10px] text-slate-500 leading-tight">
+                  Aggiungi questo URL negli <em>&quot;URI di reindirizzamento autorizzati&quot;</em> dell&apos;ID Client su Google Cloud Console per completare l&apos;autenticazione.
+                </div>
+              </div>
+            )}
+
             {googleError && (
               <div className="mt-2 p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-start gap-2">
                 <AlertTriangle size={14} className="text-rose-600 shrink-0 mt-0.5" />
                 <div>
                   <strong>Errore di autenticazione Google:</strong> {googleError}
                   <div className="text-[11px] text-rose-700 mt-1">
-                    Verifica che <code>http://localhost:5173</code> sia tra le "Origini JavaScript autorizzate" dell'ID Client su Google Cloud Console.
+                    Se riscontri <code>redirect_uri_mismatch</code>, copia il Redirect URI sopra e incollalo negli <strong>&quot;URI di reindirizzamento autorizzati&quot;</strong> del tuo ID Client in Google Cloud Console.
                   </div>
                 </div>
               </div>

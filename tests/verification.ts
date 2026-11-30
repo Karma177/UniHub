@@ -2055,6 +2055,56 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   );
   assert.ok(headerWithAuthHtml.includes('Account &amp; Sync') || headerWithAuthHtml.includes('Account & Sync'), 'UniHubHeader must render Account & Sync button');
   console.log('  ✓ 14j: AuthModal and UniHubHeader account controls rendered successfully in SSR.');
+
+  // 14k: Test di Ripristino Dati al Login (Logout -> Elimina dati locali -> Rilogin -> Dati ripristinati)
+  const userWipePass = 'PasswordSicuraWipe99!';
+  const regWipe = await simulateRequest('POST', '/api/auth/register', {
+    username: 'giovanni_wipe',
+    password: userWipePass
+  });
+  assert.strictEqual(regWipe.status, 201);
+  const wipeToken = regWipe.body.token;
+
+  // Salva dati nel cloud per giovanni_wipe
+  await simulateRequest(
+    'POST',
+    '/api/sync',
+    {
+      events: [
+        { id: 'w-ev-1', title: 'Lezione Fisica Generale', start: '2026-12-01T09:00:00Z', category: 'lezione', source: 'unihub' },
+        { id: 'w-ev-2', title: 'Tutorato Geometria', start: '2026-12-02T11:00:00Z', category: 'lezione', source: 'unihub' }
+      ],
+      todos: [
+        { id: 'w-td-1', text: 'Esercizi Elettromagnetismo', priority: 'alta', completed: false }
+      ],
+      snippets: [
+        { id: 'w-sn-1', label: 'Codice Teams Fisica', text: 'xyz123', category: 'Appunti' }
+      ]
+    },
+    wipeToken
+  );
+
+  // Logout (simula chiusura sessione e cancellazione totale cache locale)
+  await simulateRequest('POST', '/api/auth/logout', undefined, wipeToken);
+
+  // Rilogin dello stesso utente (simula nuovo dispositivo o rientro dopo cancellazione)
+  const reloginRes = await simulateRequest('POST', '/api/auth/login', {
+    username: 'giovanni_wipe',
+    password: userWipePass
+  });
+  assert.strictEqual(reloginRes.status, 200);
+  const newSessionToken = reloginRes.body.token;
+
+  // Verifica che chiamando la sync remota tutti i dati salvati prima siano perfettamente intatti
+  const restoredSync = await simulateRequest('GET', '/api/sync', undefined, newSessionToken);
+  assert.strictEqual(restoredSync.status, 200);
+  assert.strictEqual(restoredSync.body.events.length, 2, 'Must restore all saved events on relogin');
+  assert.strictEqual(restoredSync.body.events[0].id, 'w-ev-1');
+  assert.strictEqual(restoredSync.body.todos.length, 1, 'Must restore all saved todos on relogin');
+  assert.strictEqual(restoredSync.body.todos[0].text, 'Esercizi Elettromagnetismo');
+  assert.strictEqual(restoredSync.body.snippets.length, 1, 'Must restore all saved snippets on relogin');
+  assert.strictEqual(restoredSync.body.snippets[0].label, 'Codice Teams Fisica');
+  console.log('  ✓ 14k: Relogin data restore (wipe local -> relogin -> complete restore from DB) verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

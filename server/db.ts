@@ -245,7 +245,9 @@ export class DatabaseManager {
       events: events.map(e => ({
         id: e.id,
         title: e.title,
+        start: e.start_date,
         startDate: e.start_date,
+        end: e.end_date || undefined,
         endDate: e.end_date || undefined,
         category: e.category,
         source: e.source,
@@ -253,10 +255,12 @@ export class DatabaseManager {
         location: e.location || undefined,
         description: e.description || undefined,
         allDay: Boolean(e.all_day),
+        syncToGoogle: Boolean(e.synced_with_google),
         syncedWithGoogle: Boolean(e.synced_with_google)
       })),
       todos: todos.map(t => ({
         id: t.id,
+        text: t.title,
         title: t.title,
         category: t.category,
         dueDate: t.due_date || undefined,
@@ -268,10 +272,12 @@ export class DatabaseManager {
       })),
       snippets: snippets.map(s => ({
         id: s.id,
+        label: s.title,
         title: s.title,
         text: s.text,
         category: s.category,
         sourceUrl: s.source_url || undefined,
+        createdAt: s.copied_at,
         copiedAt: s.copied_at
       })),
       syncedAt: new Date().toISOString()
@@ -281,37 +287,9 @@ export class DatabaseManager {
   syncUserData(userId: string, data: {
     preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null };
     authTokens?: Partial<Omit<DbUserAuthTokens, 'user_id' | 'updated_at'>>;
-    events?: Array<{
-      id: string;
-      title: string;
-      startDate: string;
-      endDate?: string;
-      category: string;
-      source: string;
-      sourceId?: string;
-      location?: string;
-      description?: string;
-      allDay?: boolean;
-      syncedWithGoogle?: boolean;
-    }>;
-    todos?: Array<{
-      id: string;
-      title: string;
-      category: string;
-      dueDate?: string;
-      priority: 'bassa' | 'media' | 'alta';
-      completed?: boolean;
-      course?: string;
-      description?: string;
-    }>;
-    snippets?: Array<{
-      id: string;
-      title: string;
-      text: string;
-      category: string;
-      sourceUrl?: string;
-      copiedAt?: string;
-    }>;
+    events?: Array<any>;
+    todos?: Array<any>;
+    snippets?: Array<any>;
   }) {
     const now = new Date().toISOString();
 
@@ -341,19 +319,32 @@ export class DatabaseManager {
           updated_at = excluded.updated_at
       `);
       for (const ev of data.events) {
+        if (!ev) continue;
+        const evId = String(ev.id || ('ev_' + Math.random().toString(36).substring(2, 9)));
+        const titleVal = String(ev.title || ev.text || 'Senza titolo');
+        const startVal = String(ev.startDate || ev.start || now);
+        const endVal = ev.endDate || ev.end || null;
+        const catVal = String(ev.category || 'altro');
+        const srcVal = String(ev.source || 'unihub');
+        const srcIdVal = ev.sourceId || ev.source_id || null;
+        const locVal = ev.location || null;
+        const descVal = ev.description || null;
+        const allDayVal = ev.allDay ? 1 : 0;
+        const syncGoogleVal = (ev.syncedWithGoogle || ev.syncToGoogle) ? 1 : 0;
+
         upsertEvent.run(
-          ev.id,
+          evId,
           userId,
-          ev.title,
-          ev.startDate,
-          ev.endDate || null,
-          ev.category,
-          ev.source,
-          ev.sourceId || null,
-          ev.location || null,
-          ev.description || null,
-          ev.allDay ? 1 : 0,
-          ev.syncedWithGoogle ? 1 : 0,
+          titleVal,
+          startVal,
+          endVal,
+          catVal,
+          srcVal,
+          srcIdVal,
+          locVal,
+          descVal,
+          allDayVal,
+          syncGoogleVal,
           now,
           now
         );
@@ -375,16 +366,28 @@ export class DatabaseManager {
           updated_at = excluded.updated_at
       `);
       for (const todo of data.todos) {
+        if (!todo) continue;
+        const todoId = String(todo.id || ('td_' + Math.random().toString(36).substring(2, 9)));
+        const titleVal = String(todo.title || todo.text || 'Attività');
+        const catVal = String(todo.category || 'altro');
+        const dueVal = todo.dueDate || todo.due_date || null;
+        const prioVal = (todo.priority === 'alta' || todo.priority === 'media' || todo.priority === 'bassa')
+          ? todo.priority
+          : 'media';
+        const compVal = todo.completed ? 1 : 0;
+        const courseVal = todo.course || null;
+        const descVal = todo.description || null;
+
         upsertTodo.run(
-          todo.id,
+          todoId,
           userId,
-          todo.title,
-          todo.category,
-          todo.dueDate || null,
-          todo.priority,
-          todo.completed ? 1 : 0,
-          todo.course || null,
-          todo.description || null,
+          titleVal,
+          catVal,
+          dueVal,
+          prioVal,
+          compVal,
+          courseVal,
+          descVal,
           now,
           now
         );
@@ -403,14 +406,22 @@ export class DatabaseManager {
           copied_at = excluded.copied_at
       `);
       for (const snip of data.snippets) {
+        if (!snip) continue;
+        const snipId = String(snip.id || ('sn_' + Math.random().toString(36).substring(2, 9)));
+        const titleVal = String(snip.title || snip.label || 'Appunto');
+        const textVal = String(snip.text || '');
+        const catVal = String(snip.category || 'Appunti');
+        const srcUrlVal = snip.sourceUrl || snip.source_url || null;
+        const copiedVal = snip.copiedAt || snip.createdAt || now;
+
         upsertSnippet.run(
-          snip.id,
+          snipId,
           userId,
-          snip.title,
-          snip.text,
-          snip.category,
-          snip.sourceUrl || null,
-          snip.copiedAt || now
+          titleVal,
+          textVal,
+          catVal,
+          srcUrlVal,
+          copiedVal
         );
       }
     }

@@ -11,11 +11,21 @@ import {
   CheckCircle2,
   AlertCircle,
   Database,
-  Smartphone,
   Globe,
-  Sliders
+  Sliders,
+  DownloadCloud,
+  UploadCloud
 } from 'lucide-react';
-import { login, register, loginWithGoogle, logout, getProfile, pushRemoteSync, fetchRemoteSync, updateLayoutModePreference } from '../../utils/apiClient';
+import {
+  login,
+  register,
+  loginWithGoogle,
+  logout,
+  getProfile,
+  pushRemoteSync,
+  fetchRemoteSync,
+  updateLayoutModePreference
+} from '../../utils/apiClient';
 import { CalendarEvent, TodoItem, ClipboardSnippet, CalendarSourceState } from '../../types';
 
 interface AuthModalProps {
@@ -94,11 +104,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await login(username, password);
       setCurrentUser(res.user);
-      setSuccessMsg(`Benvenuto, ${res.user.username || 'studente'}!`);
-      // Auto-sync after login
-      await handleSync();
+
+      // 1. Controlla se l'utente ha già dati salvati nel database remoto
+      const remoteSync = await fetchRemoteSync();
+      const hasRemoteData = remoteSync && (
+        (remoteSync.events && remoteSync.events.length > 0) ||
+        (remoteSync.todos && remoteSync.todos.length > 0) ||
+        (remoteSync.snippets && remoteSync.snippets.length > 0)
+      );
+
+      if (hasRemoteData) {
+        // Ripristina i dati del database nel client
+        if (onDataSynced) {
+          onDataSynced(remoteSync);
+        }
+        setSuccessMsg(`Accesso effettuato! Ripristinati ${remoteSync.events?.length || 0} eventi e ${remoteSync.todos?.length || 0} to-do dal database.`);
+      } else {
+        // Se il database è vuoto per questo utente, carica i dati locali
+        await pushRemoteSync({
+          preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
+          authTokens: sources,
+          events,
+          todos,
+          snippets
+        });
+        setSuccessMsg(`Accesso effettuato! Dati locali sincronizzati con successo nel cloud.`);
+      }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Credenziali non valide');
+      setErrorMsg(err.message || 'Credenziali non valide o errore server');
     } finally {
       setIsLoading(false);
     }
@@ -112,9 +145,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await register(username, password, email || undefined);
       setCurrentUser(res.user);
+      
+      // Inizializza il nuovo account con i dati locali attuali
+      await pushRemoteSync({
+        preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
+        authTokens: sources,
+        events,
+        todos,
+        snippets
+      });
+
       setSuccessMsg(`Account creato con successo! Benvenuto, ${res.user.username}!`);
-      // Inizializza il database con i dati locali attuali
-      await handleSync();
     } catch (err: any) {
       setErrorMsg(err.message || 'Errore durante la registrazione');
     } finally {
@@ -127,7 +168,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSuccessMsg(null);
     setIsLoading(true);
     try {
-      // In ambiente estensione o web usiamo l'account Google collegato se disponibile
       const googleEmail = sources.googleAccountEmail || 'studente@unipi.it';
       const mockProfile = {
         sub: 'gsub_' + Math.abs(googleEmail.split('').reduce((a, b) => (a << 5) - a + b.charCodeAt(0), 0)),
@@ -141,8 +181,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       });
 
       setCurrentUser(res.user);
-      setSuccessMsg(`Connesso via Google come ${res.user.email || res.user.username}!`);
-      await handleSync();
+
+      // Verifica dati remoti
+      const remoteSync = await fetchRemoteSync();
+      const hasRemoteData = remoteSync && (
+        (remoteSync.events && remoteSync.events.length > 0) ||
+        (remoteSync.todos && remoteSync.todos.length > 0) ||
+        (remoteSync.snippets && remoteSync.snippets.length > 0)
+      );
+
+      if (hasRemoteData && onDataSynced) {
+        onDataSynced(remoteSync);
+        setSuccessMsg(`Connesso via Google! Dati ripristinati dal cloud.`);
+      } else {
+        await pushRemoteSync({
+          preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
+          authTokens: sources,
+          events,
+          todos,
+          snippets
+        });
+        setSuccessMsg(`Connesso via Google come ${res.user.email || res.user.username}!`);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Login con Google non riuscito');
     } finally {
@@ -163,11 +223,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleSync = async () => {
+  // Scarica dal Database e sovrascrivi localmente
+  const handlePullFromDatabase = async () => {
     setIsSyncing(true);
     setErrorMsg(null);
     try {
-      // 1. Invia dati locali al database remoto
+      const remoteData = await fetchRemoteSync();
+      if (remoteData && onDataSynced) {
+        onDataSynced(remoteData);
+        setSuccessMsg(`Ripristinati ${remoteData.events?.length || 0} eventi e ${remoteData.todos?.length || 0} to-do dal database!`);
+      } else {
+        setErrorMsg('Nessun dato trovato nel database.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Errore durante il recupero dei dati');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Salva i dati locali attuali nel Database
+  const handlePushToDatabase = async () => {
+    setIsSyncing(true);
+    setErrorMsg(null);
+    try {
       const syncResult = await pushRemoteSync({
         preferences: {
           layout_mode: layoutMode,
@@ -179,13 +258,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         snippets
       });
 
-      // 2. Notifica client se disponibile
       if (syncResult && onDataSynced) {
         onDataSynced(syncResult);
       }
-      setSuccessMsg('Sincronizzazione completata con il database!');
+      setSuccessMsg('Dati locali salvati con successo nel database!');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Errore di sincronizzazione');
+      setErrorMsg(err.message || 'Errore di salvataggio nel database');
     } finally {
       setIsSyncing(false);
     }
@@ -281,7 +359,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <Sliders className="w-3.5 h-3.5 text-blue-500" />
-                  <span>Modalità di visualizzazione predefinita:</span>
+                  <span>Modalità predefinita sul tuo account:</span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -309,11 +387,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
-              {/* Statistiche sincronizzazione */}
+              {/* Statistiche dati locali */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-2 text-xs">
                 <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Dati collegati al tuo account:</span>
+                  <span>Dati attualmente presenti su questo dispositivo:</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center pt-1">
                   <div className="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
@@ -331,16 +409,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
-              {/* Sincronizza ora */}
-              <button
-                type="button"
-                onClick={handleSync}
-                disabled={isSyncing}
-                className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
-              >
-                <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>{isSyncing ? 'Sincronizzazione in corso...' : 'Sincronizza Adesso con il Database'}</span>
-              </button>
+              {/* Azioni di Sincronizzazione: Ripristina o Salva */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handlePullFromDatabase}
+                  disabled={isSyncing}
+                  className="py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-medium rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                  title="Scarica tutti i dati salvati nel database remoto"
+                >
+                  <DownloadCloud className={`w-4 h-4 text-blue-600 ${isSyncing ? 'animate-bounce' : ''}`} />
+                  <span>Ripristina dal DB</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePushToDatabase}
+                  disabled={isSyncing}
+                  className="py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                  title="Invia gli eventi e to-do attuali al database remoto"
+                >
+                  <UploadCloud className={`w-4 h-4 ${isSyncing ? 'animate-bounce' : ''}`} />
+                  <span>Salva nel DB</span>
+                </button>
+              </div>
             </div>
           ) : (
             /* Vista Login / Registrazione */
@@ -383,7 +474,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       required
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      placeholder="es. mario_rossi"
+                      placeholder="es. mario"
                       className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
@@ -427,7 +518,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full mt-2 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                  className="w-full mt-2 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                 >
                   {activeTab === 'login' ? (
                     <>
@@ -458,7 +549,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={isLoading}
-                className="w-full py-2.5 px-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 font-medium rounded-xl text-xs flex items-center justify-center gap-2.5 transition-colors shadow-sm"
+                className="w-full py-2.5 px-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 font-medium rounded-xl text-xs flex items-center justify-center gap-2.5 transition-colors shadow-sm cursor-pointer"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
                   <path

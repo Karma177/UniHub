@@ -397,10 +397,33 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           sources={sources}
           geminiApiKey={geminiApiKey}
           onDataSynced={(data) => {
-            if (data.events) setEvents(data.events);
-            if (data.todos) setTodos(data.todos);
-            if (data.snippets) setSnippets(data.snippets);
-            if (data.preferences?.gemini_api_key) setGeminiApiKey(data.preferences.gemini_api_key);
+            if (data.events) {
+              setEvents(data.events);
+              try { localStorage.setItem('unihub_events', JSON.stringify(data.events)); } catch {}
+            }
+            if (data.todos) {
+              setTodos(data.todos);
+              try { localStorage.setItem('unihub_todos', JSON.stringify(data.todos)); } catch {}
+            }
+            if (data.snippets) {
+              setSnippets(data.snippets);
+              try { localStorage.setItem('unihub_snippets', JSON.stringify(data.snippets)); } catch {}
+            }
+            if (data.preferences?.gemini_api_key) {
+              setGeminiApiKey(data.preferences.gemini_api_key);
+              try { localStorage.setItem('unihub_gemini_key', data.preferences.gemini_api_key); } catch {}
+            }
+            if (data.authTokens) {
+              setSources(prev => ({
+                ...prev,
+                googleConnected: Boolean(data.authTokens.google_connected),
+                googleAccountEmail: data.authTokens.google_account_email || undefined,
+                googleAccessToken: data.authTokens.google_access_token || undefined,
+                unipiAgendaMockConnected: Boolean(data.authTokens.unipi_agenda_connected),
+                icsFeeds: data.authTokens.ics_feeds || prev.icsFeeds
+              }));
+              try { localStorage.setItem('unihub_sources', JSON.stringify(data.authTokens)); } catch {}
+            }
             onToastMessage('Dati sincronizzati con il database!');
           }}
         />

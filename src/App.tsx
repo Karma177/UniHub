@@ -17,6 +17,7 @@ import {
 } from './data/mockData';
 import { Sparkles, Check } from 'lucide-react';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
+import { getAuthToken, fetchRemoteSync } from './utils/apiClient';
 
 export const MOBILE_BREAKPOINT_PX = 768;
 
@@ -155,6 +156,26 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
   const [isScanning, setIsScanning] = useState(false);
   const [scanResult, setScanResult] = useState<AiScanResult | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Auto-ripristino dati dal database all'avvio se l'utente è autenticato
+  useEffect(() => {
+    (async () => {
+      try {
+        const token = await getAuthToken();
+        if (token) {
+          const remote = await fetchRemoteSync();
+          if (remote) {
+            if (remote.events && remote.events.length > 0) setEvents(remote.events);
+            if (remote.todos && remote.todos.length > 0) setTodos(remote.todos);
+            if (remote.snippets && remote.snippets.length > 0) setSnippets(remote.snippets);
+            if (remote.preferences?.gemini_api_key) setGeminiApiKey(remote.preferences.gemini_api_key);
+          }
+        }
+      } catch (err) {
+        console.warn('Ripristino dati remoto all\'avvio non riuscito:', err);
+      }
+    })();
+  }, []);
 
   // Sync state changes to localStorage
   useEffect(() => {

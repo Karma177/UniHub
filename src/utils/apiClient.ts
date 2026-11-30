@@ -5,11 +5,32 @@ const TOKEN_KEY = 'unihub_auth_token';
 const USER_KEY = 'unihub_auth_user';
 
 export function getApiBaseUrl(): string {
-  // Se siamo in un'estensione browser (chrome-extension:// o moz-extension://), usiamo localhost:3001
-  if (typeof window !== 'undefined' && (window.location.protocol.startsWith('chrome') || window.location.protocol.startsWith('moz'))) {
-    return 'http://localhost:3001/api';
+  if (typeof window !== 'undefined') {
+    // Se siamo in un'estensione browser (chrome-extension:// o moz-extension://), chiamiamo esplicitamente localhost:3001
+    if (window.location.protocol.startsWith('chrome') || window.location.protocol.startsWith('moz')) {
+      return 'http://localhost:3001/api';
+    }
+    // Se siamo su localhost:5173 o localhost:3001 usiamo il relativo /api
+    return '/api';
   }
-  return '/api';
+  return 'http://localhost:3001/api';
+}
+
+async function parseJsonResponse(res: Response, fallbackError: string): Promise<any> {
+  const text = await res.text();
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    const errorMsg = data?.error || data?.message || (text && text.length < 200 ? text : fallbackError);
+    throw new Error(errorMsg);
+  }
+
+  return data ?? {};
 }
 
 export async function getAuthToken(): Promise<string | null> {
@@ -41,13 +62,13 @@ export async function register(username: string, password: string, email?: strin
     body: JSON.stringify({ username, password, email })
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || data.message || 'Errore durante la registrazione');
+  const data = await parseJsonResponse(res, 'Errore durante la registrazione');
+  if (data.token) {
+    await setAuthToken(data.token);
   }
-
-  await setAuthToken(data.token);
-  await setStoredUser(data.user);
+  if (data.user) {
+    await setStoredUser(data.user);
+  }
   return data;
 }
 
@@ -59,13 +80,13 @@ export async function login(username: string, password: string): Promise<AuthSes
     body: JSON.stringify({ username, password })
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || data.message || 'Credenziali non valide');
+  const data = await parseJsonResponse(res, 'Credenziali non valide');
+  if (data.token) {
+    await setAuthToken(data.token);
   }
-
-  await setAuthToken(data.token);
-  await setStoredUser(data.user);
+  if (data.user) {
+    await setStoredUser(data.user);
+  }
   return data;
 }
 
@@ -77,13 +98,13 @@ export async function loginWithGoogle(payload: { credential?: string; accessToke
     body: JSON.stringify(payload)
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || data.message || 'Errore durante il login con Google');
+  const data = await parseJsonResponse(res, 'Errore durante il login con Google');
+  if (data.token) {
+    await setAuthToken(data.token);
   }
-
-  await setAuthToken(data.token);
-  await setStoredUser(data.user);
+  if (data.user) {
+    await setStoredUser(data.user);
+  }
   return data;
 }
 
@@ -102,8 +123,10 @@ export async function getProfile(): Promise<any | null> {
       }
       return null;
     }
-    const data = await res.json();
-    await setStoredUser(data.user);
+    const data = await parseJsonResponse(res, 'Errore profilo');
+    if (data.user) {
+      await setStoredUser(data.user);
+    }
     return data;
   } catch {
     return null;
@@ -144,7 +167,7 @@ export async function fetchRemoteSync(): Promise<any | null> {
       headers: { Authorization: `Bearer ${token}` }
     });
     if (!res.ok) return null;
-    return await res.json();
+    return await parseJsonResponse(res, 'Errore sync');
   } catch {
     return null;
   }
@@ -156,35 +179,38 @@ export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> 
 
   const baseUrl = getApiBaseUrl();
   try {
-    // Adatta il formato client verso il backend
-    const formattedEvents = payload.events?.map(ev => ({
-      id: ev.id,
-      title: ev.title,
-      startDate: ev.start || new Date().toISOString(),
-      endDate: ev.end || undefined,
-      category: ev.category,
-      source: ev.source,
-      location: ev.location,
-      description: ev.description,
-      syncedWithGoogle: Boolean(ev.syncToGoogle)
+    const formattedEvents = payload.events?.map((ev: any) => ({
+      id: String(ev.id || ''),
+      title: String(ev.title || ev.text || 'Evento'),
+      startDate: String(ev.startDate || ev.start || new Date().toISOString()),
+      endDate: ev.endDate || ev.end || null,
+      category: String(ev.category || 'altro'),
+      source: String(ev.source || 'unihub'),
+      sourceId: ev.sourceId || ev.source_id || null,
+      location: ev.location || null,
+      description: ev.description || null,
+      allDay: Boolean(ev.allDay),
+      syncedWithGoogle: Boolean(ev.syncedWithGoogle || ev.syncToGoogle)
     }));
 
-    const formattedTodos = payload.todos?.map(td => ({
-      id: td.id,
-      title: td.text,
-      category: 'altro',
-      dueDate: td.dueDate,
-      priority: td.priority,
-      completed: td.completed,
-      course: td.course
+    const formattedTodos = payload.todos?.map((td: any) => ({
+      id: String(td.id || ''),
+      title: String(td.title || td.text || 'Attività'),
+      category: String(td.category || 'altro'),
+      dueDate: td.dueDate || td.due_date || null,
+      priority: (td.priority === 'alta' || td.priority === 'media' || td.priority === 'bassa') ? td.priority : 'media',
+      completed: Boolean(td.completed),
+      course: td.course || null,
+      description: td.description || null
     }));
 
-    const formattedSnippets = payload.snippets?.map(sn => ({
-      id: sn.id,
-      title: sn.label,
-      text: sn.text,
-      category: sn.category || 'Appunti',
-      copiedAt: sn.createdAt
+    const formattedSnippets = payload.snippets?.map((sn: any) => ({
+      id: String(sn.id || ''),
+      title: String(sn.title || sn.label || 'Appunto'),
+      text: String(sn.text || ''),
+      category: String(sn.category || 'Appunti'),
+      sourceUrl: sn.sourceUrl || sn.source_url || null,
+      copiedAt: sn.copiedAt || sn.createdAt || new Date().toISOString()
     }));
 
     const body: any = {
@@ -211,11 +237,15 @@ export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> 
       body: JSON.stringify(body)
     });
 
-    if (!res.ok) return null;
-    const result = await res.json();
+    if (!res.ok) {
+      const err = await parseJsonResponse(res, 'Errore sync');
+      throw new Error(err.message || 'Errore salvataggio sync');
+    }
+    const result = await parseJsonResponse(res, 'Errore sync');
     return result.data;
-  } catch {
-    return null;
+  } catch (err: any) {
+    console.error('pushRemoteSync failed:', err);
+    throw err;
   }
 }
 

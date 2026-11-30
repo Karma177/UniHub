@@ -46,3 +46,19 @@ export async function setStorageItem<T>(key: string, value: T): Promise<void> {
     }
   }
 }
+
+export async function removeStorageItem(key: string): Promise<void> {
+  try {
+    localStorage.removeItem(key);
+  } catch (err) {
+    console.warn(`[Storage] Error removing ${key} from localStorage:`, err);
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    try {
+      await chrome.storage.local.remove([key]);
+    } catch (err) {
+      console.warn(`[Storage] Error removing ${key} from chrome.storage:`, err);
+    }
+  }
+}

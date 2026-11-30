@@ -3,150 +3,421 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'url';
 import { scanPageContent } from './geminiScanner';
 import { isSafePublicUrl, parseIcsContent, getSampleTeamsIcs } from './icalParser';
+import { getDatabase, DatabaseManager } from './db';
+import {
+  hashPassword,
+  verifyPassword,
+  generateSessionToken,
+  createAuthMiddleware,
+  resolveGoogleProfile,
+  AuthenticatedRequest
+} from './auth';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = express();
-const PORT = process.env.PORT || 3001;
+export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
+  const app = express();
+  const db = options?.db || getDatabase(options?.dbPath);
+  const requireAuth = createAuthMiddleware(db);
 
-app.use(cors());
-app.use(express.json({ limit: '2mb' }));
+  app.use(cors());
+  app.use(express.json({ limit: '2mb' }));
 
-// Healthcheck
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    version: '1.0.0',
-    name: 'UniHub Backend API',
-    hasGeminiKey: !!process.env.GEMINI_API_KEY
+  // Healthcheck
+  app.get('/api/health', (req, res) => {
+    res.json({
+      status: 'ok',
+      version: '1.0.0',
+      name: 'UniHub Backend API',
+      database: 'sqlite',
+      hasGeminiKey: !!process.env.GEMINI_API_KEY
+    });
   });
-});
 
-// AI Page Scanner endpoint
-app.post('/api/scan', async (req, res) => {
-  try {
-    const { text, pageTitle, pageUrl, apiKey } = req.body;
-    if (!text || typeof text !== 'string') {
-      return res.status(400).json({ error: 'Field "text" is required and must be a string' });
-    }
+  // --- Auth Endpoints ---
 
-    const hasUserKey = Boolean(apiKey && typeof apiKey === 'string' && apiKey.trim().length > 0);
-    console.log(`\n================== [UniHub Scanner API] ==================`);
-    console.log(`Richiesta ricevuta per: "${pageTitle || 'Senza titolo'}" (${pageUrl || 'Nessun URL'})`);
-    console.log(`Chiave fornita da UI Fonti: ${hasUserKey ? 'SÌ (' + apiKey.trim().slice(0, 6) + '...' + apiKey.trim().slice(-4) + ')' : 'NO'}`);
+  // 1. Registrazione con username e password
+  app.post('/api/auth/register', (req, res) => {
+    try {
+      const { username, password, email } = req.body;
+      if (!username || typeof username !== 'string' || username.trim().length < 3) {
+        return res.status(400).json({ error: 'Username non valido (minimo 3 caratteri)' });
+      }
+      if (!password || typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({ error: 'Password non valida (minimo 6 caratteri)' });
+      }
 
-    const result = await scanPageContent({
-      text,
-      pageTitle,
-      pageUrl,
-      apiKey: apiKey ? String(apiKey).trim() : undefined
-    });
+      const existingUser = db.getUserByUsername(username.trim());
+      if (existingUser) {
+        return res.status(409).json({ error: 'Username già registrato' });
+      }
 
-    console.log(`Risultato inviato al client: motore=${result.engineUsed}, eventi=${result.detectedEvents?.length || 0}`);
-    console.log(`==========================================================\n`);
+      if (email && db.getUserByEmail(email.trim())) {
+        return res.status(409).json({ error: 'Email già associata ad un altro account' });
+      }
 
-    res.json(result);
-  } catch (err: any) {
-    console.error('[UniHub Scanner API] Errore critico durante la scansione:', err);
-    res.status(500).json({
-      error: 'Failed to process page content',
-      message: err.message || 'Internal error'
-    });
-  }
-});
-
-// iCalendar (.ics) Feed Parser endpoint with SSRF safety checks
-app.post('/api/ical/parse', async (req, res) => {
-  try {
-    const { url, rawIcs } = req.body;
-
-    if (rawIcs && typeof rawIcs === 'string') {
-      const events = parseIcsContent(rawIcs);
-      return res.json({ events, count: events.length, source: 'raw_ics' });
-    }
-
-    if (!url || typeof url !== 'string') {
-      return res.status(400).json({ error: 'URL or rawIcs is required' });
-    }
-
-    // SSRF validation
-    if (!isSafePublicUrl(url)) {
-      return res.status(400).json({
-        error: 'Invalid or restricted calendar URL. Only public HTTP/HTTPS endpoints are allowed.'
+      const passwordHash = hashPassword(password);
+      const userId = 'usr_' + crypto.randomUUID();
+      const user = db.createUser({
+        id: userId,
+        username: username.trim(),
+        password_hash: passwordHash,
+        email: email ? email.trim() : null
       });
-    }
 
-    // Fetch the ics feed
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'UniHub-Calendar-Sync/1.0',
-        'Accept': 'text/calendar, text/plain, */*'
+      const token = generateSessionToken();
+      db.createSession(userId, token);
+
+      const prefs = db.getPreferences(userId);
+      const authTokens = db.getAuthTokens(userId);
+
+      res.status(201).json({
+        success: true,
+        token,
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          createdAt: user.created_at
+        },
+        preferences: prefs,
+        authTokens
+      });
+    } catch (err: any) {
+      console.error('Errore registrazione:', err);
+      res.status(500).json({ error: 'Errore interno durante la registrazione', message: err.message });
+    }
+  });
+
+  // 2. Login con username e password
+  app.post('/api/auth/login', (req, res) => {
+    try {
+      const { username, password } = req.body;
+      if (!username || !password) {
+        return res.status(400).json({ error: 'Username e password obbligatori' });
+      }
+
+      const user = db.getUserByUsername(String(username).trim());
+      if (!user || !user.password_hash) {
+        return res.status(401).json({ error: 'Credenziali non valide' });
+      }
+
+      const isValid = verifyPassword(String(password), user.password_hash);
+      if (!isValid) {
+        return res.status(401).json({ error: 'Credenziali non valide' });
+      }
+
+      const token = generateSessionToken();
+      db.createSession(user.id, token);
+
+      const prefs = db.getPreferences(user.id);
+      const authTokens = db.getAuthTokens(user.id);
+
+      res.json({
+        success: true,
+        token,
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          createdAt: user.created_at
+        },
+        preferences: prefs,
+        authTokens
+      });
+    } catch (err: any) {
+      console.error('Errore login:', err);
+      res.status(500).json({ error: 'Errore interno durante il login', message: err.message });
+    }
+  });
+
+  // 3. Login con Google
+  app.post('/api/auth/google', async (req, res) => {
+    try {
+      const { credential, accessToken, mockProfile } = req.body;
+      const googleProfile = await resolveGoogleProfile({ credential, accessToken, mockProfile });
+
+      if (!googleProfile) {
+        return res.status(400).json({ error: 'Token o credenziale Google non valida' });
+      }
+
+      let user = db.getUserByGoogleSub(googleProfile.googleSub);
+
+      if (!user && googleProfile.email) {
+        user = db.getUserByEmail(googleProfile.email);
+        if (user && !user.google_sub) {
+          // Collega google_sub all'utente esistente
+          db.db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').run(googleProfile.googleSub, user.id);
+          user = db.getUserById(user.id);
+        }
+      }
+
+      if (!user) {
+        const userId = 'usr_' + crypto.randomUUID();
+        const baseUsername = googleProfile.email ? googleProfile.email.split('@')[0] : 'google_user';
+        let uniqueUsername = baseUsername;
+        let counter = 1;
+        while (db.getUserByUsername(uniqueUsername)) {
+          uniqueUsername = `${baseUsername}${counter++}`;
+        }
+
+        user = db.createUser({
+          id: userId,
+          username: uniqueUsername,
+          email: googleProfile.email,
+          google_sub: googleProfile.googleSub
+        });
+      }
+
+      // Se abbiamo un accessToken o email Google, memorizziamoli anche in user_auth_tokens
+      if (accessToken || googleProfile.email) {
+        db.upsertAuthTokens(user!.id, {
+          google_connected: 1,
+          google_account_email: googleProfile.email,
+          google_access_token: accessToken || null
+        });
+      }
+
+      const token = generateSessionToken();
+      db.createSession(user!.id, token);
+
+      const prefs = db.getPreferences(user!.id);
+      const authTokens = db.getAuthTokens(user!.id);
+
+      res.json({
+        success: true,
+        token,
+        user: {
+          id: user!.id,
+          username: user!.username,
+          email: user!.email,
+          createdAt: user!.created_at
+        },
+        preferences: prefs,
+        authTokens
+      });
+    } catch (err: any) {
+      console.error('Errore login Google:', err);
+      res.status(500).json({ error: 'Errore interno durante il login Google', message: err.message });
+    }
+  });
+
+  // 4. Profilo utente corrente (richiede Bearer token)
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.user!;
+    const prefs = db.getPreferences(user.id);
+    const authTokens = db.getAuthTokens(user.id);
+    res.json({
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        createdAt: user.created_at
       },
-      signal: AbortSignal.timeout(8000)
+      preferences: prefs,
+      authTokens
     });
+  });
 
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: `Failed to fetch calendar feed: HTTP ${response.status} ${response.statusText}`
+  // 5. Logout (invalida sessione)
+  app.post('/api/auth/logout', (req, res) => {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      db.deleteSession(token);
+    }
+    res.json({ success: true, message: 'Disconnesso con successo' });
+  });
+
+  // --- Sincronizzazione Dati (Cross-Device: Web, Mobile, Estensione) ---
+
+  // 6. Recupera tutti i dati sincronizzati dell'utente autenticato
+  app.get('/api/sync', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const syncData = db.getSyncData(req.user!.id);
+      res.json(syncData);
+    } catch (err: any) {
+      console.error('Errore get sync data:', err);
+      res.status(500).json({ error: 'Errore durante il recupero dei dati sincronizzati', message: err.message });
+    }
+  });
+
+  // 7. Salva ed unifica eventi, todo, clipboard, preferenze e token dell'utente
+  app.post('/api/sync', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const { preferences, authTokens, events, todos, snippets } = req.body;
+      const updatedSyncData = db.syncUserData(req.user!.id, {
+        preferences,
+        authTokens,
+        events,
+        todos,
+        snippets
+      });
+      res.json({
+        success: true,
+        message: 'Dati sincronizzati con successo',
+        data: updatedSyncData
+      });
+    } catch (err: any) {
+      console.error('Errore sync data:', err);
+      res.status(500).json({ error: 'Errore durante la sincronizzazione dei dati', message: err.message });
+    }
+  });
+
+  // 8. Aggiorna selettivamente le preferenze di visualizzazione ('sidebar' | 'floating') e API key Gemini
+  app.put('/api/sync/preferences', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const { layout_mode, gemini_api_key } = req.body;
+      const updatedPrefs = db.upsertPreferences(req.user!.id, { layout_mode, gemini_api_key });
+      res.json({ success: true, preferences: updatedPrefs });
+    } catch (err: any) {
+      console.error('Errore update preferences:', err);
+      res.status(500).json({ error: 'Errore durante l\'aggiornamento preferenze', message: err.message });
+    }
+  });
+
+  // --- Funzionalità Esistenti (AI Scanner, iCal Parser, Google Sync Simulation) ---
+
+  // AI Page Scanner endpoint
+  app.post('/api/scan', async (req, res) => {
+    try {
+      const { text, pageTitle, pageUrl, apiKey } = req.body;
+      if (!text || typeof text !== 'string') {
+        return res.status(400).json({ error: 'Field "text" is required and must be a string' });
+      }
+
+      const hasUserKey = Boolean(apiKey && typeof apiKey === 'string' && apiKey.trim().length > 0);
+      console.log(`\n================== [UniHub Scanner API] ==================`);
+      console.log(`Richiesta ricevuta per: "${pageTitle || 'Senza titolo'}" (${pageUrl || 'Nessun URL'})`);
+      console.log(`Chiave fornita da UI Fonti: ${hasUserKey ? 'SÌ (' + apiKey.trim().slice(0, 6) + '...' + apiKey.trim().slice(-4) + ')' : 'NO'}`);
+
+      const result = await scanPageContent({
+        text,
+        pageTitle,
+        pageUrl,
+        apiKey: apiKey ? String(apiKey).trim() : undefined
+      });
+
+      console.log(`Risultato inviato al client: motore=${result.engineUsed}, eventi=${result.detectedEvents?.length || 0}`);
+      console.log(`==========================================================\n`);
+
+      res.json(result);
+    } catch (err: any) {
+      console.error('[UniHub Scanner API] Errore critico durante la scansione:', err);
+      res.status(500).json({
+        error: 'Failed to process page content',
+        message: err.message || 'Internal error'
       });
     }
+  });
 
-    const icsText = await response.text();
-    const events = parseIcsContent(icsText);
+  // iCalendar (.ics) Feed Parser endpoint with SSRF safety checks
+  app.post('/api/ical/parse', async (req, res) => {
+    try {
+      const { url, rawIcs } = req.body;
+
+      if (rawIcs && typeof rawIcs === 'string') {
+        const events = parseIcsContent(rawIcs);
+        return res.json({ events, count: events.length, source: 'raw_ics' });
+      }
+
+      if (!url || typeof url !== 'string') {
+        return res.status(400).json({ error: 'URL or rawIcs is required' });
+      }
+
+      // SSRF validation
+      if (!isSafePublicUrl(url)) {
+        return res.status(400).json({
+          error: 'Invalid or restricted calendar URL. Only public HTTP/HTTPS endpoints are allowed.'
+        });
+      }
+
+      // Fetch the ics feed
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': 'UniHub-Calendar-Sync/1.0',
+          'Accept': 'text/calendar, text/plain, */*'
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+
+      if (!response.ok) {
+        return res.status(response.status).json({
+          error: `Failed to fetch calendar feed: HTTP ${response.status} ${response.statusText}`
+        });
+      }
+
+      const icsText = await response.text();
+      const events = parseIcsContent(icsText);
+
+      res.json({
+        events,
+        count: events.length,
+        source: url
+      });
+    } catch (err: any) {
+      console.error('Error fetching/parsing iCal feed:', err);
+      res.status(500).json({
+        error: 'Failed to process iCalendar feed',
+        message: err.message || 'Network or parse error'
+      });
+    }
+  });
+
+  // Sample mock iCal feed endpoint (for one-click testing of Teams calendar feeds)
+  app.get('/api/mock/teams.ics', (req, res) => {
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="teams-sample.ics"');
+    res.send(getSampleTeamsIcs());
+  });
+
+  // Google Calendar Mock/Sync endpoint
+  app.post('/api/google/sync-event', (req, res) => {
+    const { event, userEmail } = req.body;
+    if (!event || !event.title) {
+      return res.status(400).json({ error: 'Valid event object is required' });
+    }
 
     res.json({
-      events,
-      count: events.length,
-      source: url
+      success: true,
+      message: `Evento "${event.title}" sincronizzato su Google Calendar (${userEmail || 'studente@unipi.it'})`,
+      googleEventId: 'gcal-' + Math.random().toString(36).substring(2, 10),
+      syncedAt: new Date().toISOString()
     });
-  } catch (err: any) {
-    console.error('Error fetching/parsing iCal feed:', err);
-    res.status(500).json({
-      error: 'Failed to process iCalendar feed',
-      message: err.message || 'Network or parse error'
+  });
+
+  // Serve frontend static build if dist exists
+  const distPath = path.resolve(__dirname, '../dist');
+  if (fs.existsSync(distPath)) {
+    app.use(express.static(distPath));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api')) return next();
+      res.sendFile(path.join(distPath, 'index.html'));
     });
   }
-});
 
-// Sample mock iCal feed endpoint (for one-click testing of Teams calendar feeds)
-app.get('/api/mock/teams.ics', (req, res) => {
-  res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-  res.setHeader('Content-Disposition', 'inline; filename="teams-sample.ics"');
-  res.send(getSampleTeamsIcs());
-});
-
-// Google Calendar Mock/Sync endpoint
-app.post('/api/google/sync-event', (req, res) => {
-  const { event, userEmail } = req.body;
-  if (!event || !event.title) {
-    return res.status(400).json({ error: 'Valid event object is required' });
-  }
-
-  // Simulated Google Calendar insertion confirmation
-  res.json({
-    success: true,
-    message: `Evento "${event.title}" sincronizzato su Google Calendar (${userEmail || 'studente@unipi.it'})`,
-    googleEventId: 'gcal-' + Math.random().toString(36).substring(2, 10),
-    syncedAt: new Date().toISOString()
-  });
-});
-
-// Serve frontend static build if dist exists
-const distPath = path.resolve(__dirname, '../dist');
-if (fs.existsSync(distPath)) {
-  app.use(express.static(distPath));
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api')) return next();
-    res.sendFile(path.join(distPath, 'index.html'));
-  });
+  return { app, db };
 }
 
-app.listen(PORT, () => {
-  console.log(`UniHub backend server listening on http://localhost:${PORT}`);
-});
+// Start listener only when run directly as the entry point
+const isDirectRun = process.argv[1] && (
+  process.argv[1].endsWith('server/index.ts') ||
+  process.argv[1].endsWith('server\\index.ts') ||
+  process.argv[1].endsWith('server/index.js') ||
+  process.argv[1].endsWith('server\\index.js')
+);
+
+if (isDirectRun) {
+  const PORT = process.env.PORT || 3001;
+  const { app } = createApp();
+  app.listen(PORT, () => {
+    console.log(`UniHub backend server listening on http://localhost:${PORT}`);
+  });
+}

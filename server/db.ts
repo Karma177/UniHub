@@ -1,0 +1,431 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export interface DbUser {
+  id: string;
+  username: string | null;
+  password_hash: string | null;
+  email: string | null;
+  google_sub: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbUserPreferences {
+  user_id: string;
+  layout_mode: 'sidebar' | 'floating' | 'popup';
+  gemini_api_key: string | null;
+  updated_at: string;
+}
+
+export interface DbUserAuthTokens {
+  user_id: string;
+  google_connected: number;
+  google_account_email: string | null;
+  google_access_token: string | null;
+  teams_connected: number;
+  teams_ics_url: string | null;
+  ics_feeds_json: string;
+  unipi_agenda_connected: number;
+  updated_at: string;
+}
+
+export interface DbCalendarEvent {
+  id: string;
+  user_id: string;
+  title: string;
+  start_date: string;
+  end_date: string | null;
+  category: string;
+  source: string;
+  source_id: string | null;
+  location: string | null;
+  description: string | null;
+  all_day: number;
+  synced_with_google: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbTodoItem {
+  id: string;
+  user_id: string;
+  title: string;
+  category: string;
+  due_date: string | null;
+  priority: 'bassa' | 'media' | 'alta';
+  completed: number;
+  course: string | null;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbClipboardSnippet {
+  id: string;
+  user_id: string;
+  title: string;
+  text: string;
+  category: string;
+  source_url: string | null;
+  copied_at: string;
+}
+
+export class DatabaseManager {
+  public db: DatabaseSync;
+
+  constructor(dbPath?: string) {
+    const targetPath = dbPath || path.resolve(__dirname, 'unihub.db');
+    if (targetPath !== ':memory:') {
+      const dir = path.dirname(targetPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    }
+    this.db = new DatabaseSync(targetPath);
+    this.initSchema();
+  }
+
+  private initSchema() {
+    const schemaPath = path.resolve(__dirname, 'schema.sql');
+    if (fs.existsSync(schemaPath)) {
+      const sql = fs.readFileSync(schemaPath, 'utf-8');
+      this.db.exec(sql);
+    } else {
+      throw new Error(`Schema file non trovato in: ${schemaPath}`);
+    }
+  }
+
+  // --- Users & Sessions ---
+
+  createUser(user: { id: string; username?: string | null; password_hash?: string | null; email?: string | null; google_sub?: string | null }): DbUser {
+    const now = new Date().toISOString();
+    const stmt = this.db.prepare(`
+      INSERT INTO users (id, username, password_hash, email, google_sub, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    stmt.run(user.id, user.username || null, user.password_hash || null, user.email || null, user.google_sub || null, now, now);
+
+    // Inizializza preferenze e token di default
+    this.db.prepare(`
+      INSERT INTO user_preferences (user_id, layout_mode, gemini_api_key, updated_at)
+      VALUES (?, 'sidebar', NULL, ?)
+    `).run(user.id, now);
+
+    this.db.prepare(`
+      INSERT INTO user_auth_tokens (user_id, google_connected, google_account_email, google_access_token, teams_connected, teams_ics_url, ics_feeds_json, unipi_agenda_connected, updated_at)
+      VALUES (?, 0, NULL, NULL, 0, NULL, '[]', 0, ?)
+    `).run(user.id, now);
+
+    return this.getUserById(user.id)!;
+  }
+
+  getUserById(id: string): DbUser | null {
+    const stmt = this.db.prepare('SELECT * FROM users WHERE id = ?');
+    return (stmt.all(id)[0] as unknown as DbUser) || null;
+  }
+
+  getUserByUsername(username: string): DbUser | null {
+    const stmt = this.db.prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?)');
+    return (stmt.all(username)[0] as unknown as DbUser) || null;
+  }
+
+  getUserByEmail(email: string): DbUser | null {
+    const stmt = this.db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)');
+    return (stmt.all(email)[0] as unknown as DbUser) || null;
+  }
+
+  getUserByGoogleSub(googleSub: string): DbUser | null {
+    const stmt = this.db.prepare('SELECT * FROM users WHERE google_sub = ?');
+    return (stmt.all(googleSub)[0] as unknown as DbUser) || null;
+  }
+
+  createSession(userId: string, token: string, durationDays: number = 30): void {
+    const now = new Date();
+    const expires = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+    this.db.prepare(`
+      INSERT INTO user_sessions (token, user_id, created_at, expires_at)
+      VALUES (?, ?, ?, ?)
+    `).run(token, userId, now.toISOString(), expires.toISOString());
+  }
+
+  getUserBySessionToken(token: string): DbUser | null {
+    const now = new Date().toISOString();
+    const stmt = this.db.prepare(`
+      SELECT u.* FROM users u
+      JOIN user_sessions s ON s.user_id = u.id
+      WHERE s.token = ? AND s.expires_at > ?
+    `);
+    return (stmt.all(token, now)[0] as unknown as DbUser) || null;
+  }
+
+  deleteSession(token: string): void {
+    this.db.prepare('DELETE FROM user_sessions WHERE token = ?').run(token);
+  }
+
+  // --- Preferences & Auth Tokens ---
+
+  getPreferences(userId: string): DbUserPreferences | null {
+    const stmt = this.db.prepare('SELECT * FROM user_preferences WHERE user_id = ?');
+    return (stmt.all(userId)[0] as unknown as DbUserPreferences) || null;
+  }
+
+  upsertPreferences(userId: string, prefs: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null }): DbUserPreferences {
+    const now = new Date().toISOString();
+    const current = this.getPreferences(userId);
+    const layoutMode = prefs.layout_mode !== undefined ? prefs.layout_mode : (current?.layout_mode || 'sidebar');
+    const apiKey = prefs.gemini_api_key !== undefined ? prefs.gemini_api_key : (current?.gemini_api_key || null);
+
+    this.db.prepare(`
+      INSERT INTO user_preferences (user_id, layout_mode, gemini_api_key, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        layout_mode = excluded.layout_mode,
+        gemini_api_key = excluded.gemini_api_key,
+        updated_at = excluded.updated_at
+    `).run(userId, layoutMode, apiKey, now);
+
+    return this.getPreferences(userId)!;
+  }
+
+  getAuthTokens(userId: string): DbUserAuthTokens | null {
+    const stmt = this.db.prepare('SELECT * FROM user_auth_tokens WHERE user_id = ?');
+    return (stmt.all(userId)[0] as unknown as DbUserAuthTokens) || null;
+  }
+
+  upsertAuthTokens(userId: string, tokens: Partial<Omit<DbUserAuthTokens, 'user_id' | 'updated_at'>>): DbUserAuthTokens {
+    const now = new Date().toISOString();
+    const current = this.getAuthTokens(userId);
+
+    const googleConnected = tokens.google_connected !== undefined ? (tokens.google_connected ? 1 : 0) : (current?.google_connected ?? 0);
+    const googleEmail = tokens.google_account_email !== undefined ? tokens.google_account_email : (current?.google_account_email ?? null);
+    const googleToken = tokens.google_access_token !== undefined ? tokens.google_access_token : (current?.google_access_token ?? null);
+    const teamsConnected = tokens.teams_connected !== undefined ? (tokens.teams_connected ? 1 : 0) : (current?.teams_connected ?? 0);
+    const teamsIcsUrl = tokens.teams_ics_url !== undefined ? tokens.teams_ics_url : (current?.teams_ics_url ?? null);
+    const icsFeedsJson = tokens.ics_feeds_json !== undefined ? tokens.ics_feeds_json : (current?.ics_feeds_json ?? '[]');
+    const unipiConnected = tokens.unipi_agenda_connected !== undefined ? (tokens.unipi_agenda_connected ? 1 : 0) : (current?.unipi_agenda_connected ?? 0);
+
+    this.db.prepare(`
+      INSERT INTO user_auth_tokens (user_id, google_connected, google_account_email, google_access_token, teams_connected, teams_ics_url, ics_feeds_json, unipi_agenda_connected, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        google_connected = excluded.google_connected,
+        google_account_email = excluded.google_account_email,
+        google_access_token = excluded.google_access_token,
+        teams_connected = excluded.teams_connected,
+        teams_ics_url = excluded.teams_ics_url,
+        ics_feeds_json = excluded.ics_feeds_json,
+        unipi_agenda_connected = excluded.unipi_agenda_connected,
+        updated_at = excluded.updated_at
+    `).run(userId, googleConnected, googleEmail, googleToken, teamsConnected, teamsIcsUrl, icsFeedsJson, unipiConnected, now);
+
+    return this.getAuthTokens(userId)!;
+  }
+
+  // --- Sync Entities (Events, Todos, Snippets) ---
+
+  getSyncData(userId: string) {
+    const preferences = this.getPreferences(userId);
+    const authTokens = this.getAuthTokens(userId);
+    const events = this.db.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY start_date ASC').all(userId) as unknown as DbCalendarEvent[];
+    const todos = this.db.prepare('SELECT * FROM todo_items WHERE user_id = ? ORDER BY created_at DESC').all(userId) as unknown as DbTodoItem[];
+    const snippets = this.db.prepare('SELECT * FROM clipboard_snippets WHERE user_id = ? ORDER BY copied_at DESC').all(userId) as unknown as DbClipboardSnippet[];
+
+    return {
+      preferences,
+      authTokens: authTokens ? {
+        ...authTokens,
+        ics_feeds: JSON.parse(authTokens.ics_feeds_json || '[]')
+      } : null,
+      events: events.map(e => ({
+        id: e.id,
+        title: e.title,
+        startDate: e.start_date,
+        endDate: e.end_date || undefined,
+        category: e.category,
+        source: e.source,
+        sourceId: e.source_id || undefined,
+        location: e.location || undefined,
+        description: e.description || undefined,
+        allDay: Boolean(e.all_day),
+        syncedWithGoogle: Boolean(e.synced_with_google)
+      })),
+      todos: todos.map(t => ({
+        id: t.id,
+        title: t.title,
+        category: t.category,
+        dueDate: t.due_date || undefined,
+        priority: t.priority,
+        completed: Boolean(t.completed),
+        course: t.course || undefined,
+        description: t.description || undefined,
+        createdAt: t.created_at
+      })),
+      snippets: snippets.map(s => ({
+        id: s.id,
+        title: s.title,
+        text: s.text,
+        category: s.category,
+        sourceUrl: s.source_url || undefined,
+        copiedAt: s.copied_at
+      })),
+      syncedAt: new Date().toISOString()
+    };
+  }
+
+  syncUserData(userId: string, data: {
+    preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null };
+    authTokens?: Partial<Omit<DbUserAuthTokens, 'user_id' | 'updated_at'>>;
+    events?: Array<{
+      id: string;
+      title: string;
+      startDate: string;
+      endDate?: string;
+      category: string;
+      source: string;
+      sourceId?: string;
+      location?: string;
+      description?: string;
+      allDay?: boolean;
+      syncedWithGoogle?: boolean;
+    }>;
+    todos?: Array<{
+      id: string;
+      title: string;
+      category: string;
+      dueDate?: string;
+      priority: 'bassa' | 'media' | 'alta';
+      completed?: boolean;
+      course?: string;
+      description?: string;
+    }>;
+    snippets?: Array<{
+      id: string;
+      title: string;
+      text: string;
+      category: string;
+      sourceUrl?: string;
+      copiedAt?: string;
+    }>;
+  }) {
+    const now = new Date().toISOString();
+
+    if (data.preferences) {
+      this.upsertPreferences(userId, data.preferences);
+    }
+
+    if (data.authTokens) {
+      this.upsertAuthTokens(userId, data.authTokens);
+    }
+
+    if (data.events && Array.isArray(data.events)) {
+      const upsertEvent = this.db.prepare(`
+        INSERT INTO calendar_events (id, user_id, title, start_date, end_date, category, source, source_id, location, description, all_day, synced_with_google, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, id) DO UPDATE SET
+          title = excluded.title,
+          start_date = excluded.start_date,
+          end_date = excluded.end_date,
+          category = excluded.category,
+          source = excluded.source,
+          source_id = excluded.source_id,
+          location = excluded.location,
+          description = excluded.description,
+          all_day = excluded.all_day,
+          synced_with_google = excluded.synced_with_google,
+          updated_at = excluded.updated_at
+      `);
+      for (const ev of data.events) {
+        upsertEvent.run(
+          ev.id,
+          userId,
+          ev.title,
+          ev.startDate,
+          ev.endDate || null,
+          ev.category,
+          ev.source,
+          ev.sourceId || null,
+          ev.location || null,
+          ev.description || null,
+          ev.allDay ? 1 : 0,
+          ev.syncedWithGoogle ? 1 : 0,
+          now,
+          now
+        );
+      }
+    }
+
+    if (data.todos && Array.isArray(data.todos)) {
+      const upsertTodo = this.db.prepare(`
+        INSERT INTO todo_items (id, user_id, title, category, due_date, priority, completed, course, description, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, id) DO UPDATE SET
+          title = excluded.title,
+          category = excluded.category,
+          due_date = excluded.due_date,
+          priority = excluded.priority,
+          completed = excluded.completed,
+          course = excluded.course,
+          description = excluded.description,
+          updated_at = excluded.updated_at
+      `);
+      for (const todo of data.todos) {
+        upsertTodo.run(
+          todo.id,
+          userId,
+          todo.title,
+          todo.category,
+          todo.dueDate || null,
+          todo.priority,
+          todo.completed ? 1 : 0,
+          todo.course || null,
+          todo.description || null,
+          now,
+          now
+        );
+      }
+    }
+
+    if (data.snippets && Array.isArray(data.snippets)) {
+      const upsertSnippet = this.db.prepare(`
+        INSERT INTO clipboard_snippets (id, user_id, title, text, category, source_url, copied_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, id) DO UPDATE SET
+          title = excluded.title,
+          text = excluded.text,
+          category = excluded.category,
+          source_url = excluded.source_url,
+          copied_at = excluded.copied_at
+      `);
+      for (const snip of data.snippets) {
+        upsertSnippet.run(
+          snip.id,
+          userId,
+          snip.title,
+          snip.text,
+          snip.category,
+          snip.sourceUrl || null,
+          snip.copiedAt || now
+        );
+      }
+    }
+
+    return this.getSyncData(userId);
+  }
+}
+
+let defaultDbInstance: DatabaseManager | null = null;
+
+export function getDatabase(dbPath?: string): DatabaseManager {
+  if (dbPath || !defaultDbInstance) {
+    const instance = new DatabaseManager(dbPath);
+    if (!dbPath) defaultDbInstance = instance;
+    return instance;
+  }
+  return defaultDbInstance;
+}

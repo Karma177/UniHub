@@ -75,3 +75,22 @@ export interface AiScanResult {
   engineUsed: 'gemini' | 'heuristic_parser';
 }
 
+export interface UserProfile {
+  id: string;
+  username: string | null;
+  email: string | null;
+  createdAt: string;
+}
+
+export interface UserPreferences {
+  layoutMode: 'sidebar' | 'floating' | 'popup';
+  geminiApiKey?: string | null;
+}
+
+export interface AuthSession {
+  token: string;
+  user: UserProfile;
+  preferences?: UserPreferences;
+  authTokens?: any;
+}
+

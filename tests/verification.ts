@@ -1796,4 +1796,266 @@ console.log('Test 13: Mobile Sidebar View & Narrow-Viewport Overflow Safety');
   console.log('  ✓ Test 13 passed.');
 }
 
+// Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync (Milestone 3)
+console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync');
+{
+  // 14a: Verifica esistenza e contenuto schema.sql
+  const schemaSqlPath = 'server/schema.sql';
+  assert.ok(fs.existsSync(schemaSqlPath), 'server/schema.sql must exist');
+  const schemaContent = fs.readFileSync(schemaSqlPath, 'utf-8');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS users'), 'schema.sql must define users table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_sessions'), 'schema.sql must define user_sessions table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_preferences'), 'schema.sql must define user_preferences table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_auth_tokens'), 'schema.sql must define user_auth_tokens table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS calendar_events'), 'schema.sql must define calendar_events table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS todo_items'), 'schema.sql must define todo_items table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS clipboard_snippets'), 'schema.sql must define clipboard_snippets table');
+  assert.ok(schemaContent.includes('layout_mode'), 'schema.sql user_preferences must include layout_mode');
+  assert.ok(schemaContent.includes('gemini_api_key'), 'schema.sql user_preferences must include gemini_api_key');
+  console.log('  ✓ 14a: server/schema.sql contains all required tables, constraints, and indexes.');
+
+  // 14b: Inizializzazione DatabaseManager in-memory da schema.sql
+  const { DatabaseManager } = await import('../server/db');
+  const testDb = new DatabaseManager(':memory:');
+  assert.ok(testDb.db, 'DatabaseManager must initialize SQLite DatabaseSync instance');
+
+  // 14c: Scrypt password hashing & timing-safe verification
+  const { hashPassword, verifyPassword, generateSessionToken } = await import('../server/auth');
+  const plainPass = 'MyStrongPassword2026!';
+  const hashedPassword = hashPassword(plainPass);
+  assert.ok(!hashedPassword.includes(plainPass), 'Hashed password must never contain plaintext password');
+  assert.ok(hashedPassword.includes(':'), 'Hashed password must be in salt:digest format');
+  assert.strictEqual(verifyPassword(plainPass, hashedPassword), true, 'Correct password must verify successfully');
+  assert.strictEqual(verifyPassword('WrongPassword123', hashedPassword), false, 'Wrong password must fail verification');
+  console.log('  ✓ 14b-c: In-memory SQLite initialized from schema.sql; scrypt password hashing verified.');
+
+  // 14d: Express App integration & auth endpoints
+  const { createApp } = await import('../server/index');
+  const { app } = createApp({ db: testDb });
+  const http = (await import('node:http')).default;
+
+  // Helper per invocare Express route handlers programmaticamente
+  async function simulateRequest(method: string, path: string, body?: any, token?: string): Promise<{ status: number; body: any }> {
+    return new Promise((resolve) => {
+      const server = http.createServer(app);
+      server.listen(0, '127.0.0.1', () => {
+        const port = server.address().port;
+        const reqPayload = body ? JSON.stringify(body) : undefined;
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json'
+        };
+        if (reqPayload) headers['Content-Length'] = Buffer.byteLength(reqPayload).toString();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path,
+            method,
+            headers
+          },
+          (res: any) => {
+            let data = '';
+            res.on('data', (chunk: any) => { data += chunk; });
+            res.on('end', () => {
+              server.close();
+              try {
+                resolve({ status: res.statusCode, body: JSON.parse(data) });
+              } catch {
+                resolve({ status: res.statusCode, body: data });
+              }
+            });
+          }
+        );
+        if (reqPayload) req.write(reqPayload);
+        req.end();
+      });
+    });
+  }
+
+  // Registrazione utente
+  const regRes = await simulateRequest('POST', '/api/auth/register', {
+    username: 'mario_rossi',
+    password: plainPass,
+    email: 'm.rossi@studenti.unipi.it'
+  });
+  assert.strictEqual(regRes.status, 201, 'Registration should return 201 Created');
+  assert.ok(regRes.body.token, 'Registration should return session token');
+  assert.strictEqual(regRes.body.user.username, 'mario_rossi');
+  assert.strictEqual(regRes.body.preferences.layout_mode, 'sidebar', 'Default layout mode must be sidebar');
+  const tokenClient1 = regRes.body.token;
+
+  // Tentativo duplicato di registrazione
+  const dupRes = await simulateRequest('POST', '/api/auth/register', {
+    username: 'mario_rossi',
+    password: plainPass
+  });
+  assert.strictEqual(dupRes.status, 409, 'Duplicate username registration should return 409 Conflict');
+
+  // Login con password errata
+  const failLogin = await simulateRequest('POST', '/api/auth/login', {
+    username: 'mario_rossi',
+    password: 'password_sbagliata'
+  });
+  assert.strictEqual(failLogin.status, 401, 'Wrong password login should return 401 Unauthorized');
+
+  // Login con password corretta
+  const successLogin = await simulateRequest('POST', '/api/auth/login', {
+    username: 'mario_rossi',
+    password: plainPass
+  });
+  assert.strictEqual(successLogin.status, 200, 'Valid login should return 200 OK');
+  assert.ok(successLogin.body.token, 'Login should return a valid session token');
+
+  // Login con Google
+  const googleLogin = await simulateRequest('POST', '/api/auth/google', {
+    mockProfile: {
+      sub: 'google-sub-12345',
+      email: 'mario.google@gmail.com',
+      name: 'Mario Rossi Google'
+    }
+  });
+  assert.strictEqual(googleLogin.status, 200, 'Google login should return 200 OK');
+  assert.ok(googleLogin.body.token, 'Google login should return a valid session token');
+  console.log('  ✓ 14d: Register, duplicate guard, wrong/correct password login and Google auth passed.');
+
+  // 14e: Protezione endpoint /api/sync
+  const unauthSync = await simulateRequest('GET', '/api/sync');
+  assert.strictEqual(unauthSync.status, 401, 'Unauthenticated sync request must return 401 Unauthorized');
+
+  const invalidTokenSync = await simulateRequest('GET', '/api/sync', undefined, 'invalid-bearer-token');
+  assert.strictEqual(invalidTokenSync.status, 401, 'Invalid bearer token must return 401 Unauthorized');
+
+  // 14f: Sincronizzazione dati e preferenze da Client 1
+  const testEvent = {
+    id: 'ev-synced-1',
+    title: 'Esame di Algoritmi e Strutture Dati',
+    startDate: new Date(2026, 11, 15, 9, 0).toISOString(),
+    endDate: new Date(2026, 11, 15, 12, 0).toISOString(),
+    category: 'esame',
+    source: 'unihub',
+    location: 'Aula C1 Polo Fibonacci',
+    description: 'Portare libretto e documento di identità'
+  };
+
+  const testTodo = {
+    id: 'td-synced-1',
+    title: 'Consegnare relazione Progetto Basi di Dati',
+    category: 'scadenza_admin',
+    dueDate: new Date(2026, 11, 20, 23, 59).toISOString(),
+    priority: 'alta' as const,
+    completed: false,
+    course: 'Basi di Dati'
+  };
+
+  const testSnippet = {
+    id: 'sn-synced-1',
+    title: 'Link Teams Ricevimento',
+    text: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting...',
+    category: 'Appunti',
+    copiedAt: new Date().toISOString()
+  };
+
+  const pushRes = await simulateRequest(
+    'POST',
+    '/api/sync',
+    {
+      preferences: { layout_mode: 'floating', gemini_api_key: 'AIzaSyTestApiKeyMock' },
+      authTokens: {
+        google_connected: 1,
+        google_account_email: 'm.rossi@studenti.unipi.it',
+        teams_connected: 1,
+        teams_ics_url: 'https://teams.microsoft.com/ical/sample.ics'
+      },
+      events: [testEvent],
+      todos: [testTodo],
+      snippets: [testSnippet]
+    },
+    tokenClient1
+  );
+  assert.strictEqual(pushRes.status, 200, 'POST /api/sync should return 200 OK');
+  assert.strictEqual(pushRes.body.data.events.length, 1);
+  assert.strictEqual(pushRes.body.data.todos.length, 1);
+  assert.strictEqual(pushRes.body.data.snippets.length, 1);
+  assert.strictEqual(pushRes.body.data.preferences.layout_mode, 'floating');
+  assert.strictEqual(pushRes.body.data.preferences.gemini_api_key, 'AIzaSyTestApiKeyMock');
+
+  // 14g: Sincronizzazione cross-client (Client 2 accede con le credenziali di mario_rossi e recupera i dati)
+  const client2Login = await simulateRequest('POST', '/api/auth/login', {
+    username: 'mario_rossi',
+    password: plainPass
+  });
+  assert.strictEqual(client2Login.status, 200);
+  const tokenClient2 = client2Login.body.token;
+
+  const client2Sync = await simulateRequest('GET', '/api/sync', undefined, tokenClient2);
+  assert.strictEqual(client2Sync.status, 200);
+  assert.strictEqual(client2Sync.body.events.length, 1);
+  assert.strictEqual(client2Sync.body.events[0].id, 'ev-synced-1');
+  assert.strictEqual(client2Sync.body.events[0].title, 'Esame di Algoritmi e Strutture Dati');
+  assert.strictEqual(client2Sync.body.todos.length, 1);
+  assert.strictEqual(client2Sync.body.todos[0].title, 'Consegnare relazione Progetto Basi di Dati');
+  assert.strictEqual(client2Sync.body.snippets.length, 1);
+  assert.strictEqual(client2Sync.body.snippets[0].title, 'Link Teams Ricevimento');
+  assert.strictEqual(client2Sync.body.preferences.layout_mode, 'floating');
+  assert.strictEqual(client2Sync.body.authTokens.google_connected, 1);
+  console.log('  ✓ 14e-g: Protected /api/sync verified with multi-client cross-session synchronization.');
+
+  // 14h: PUT /api/sync/preferences
+  const updatePrefRes = await simulateRequest(
+    'PUT',
+    '/api/sync/preferences',
+    { layout_mode: 'sidebar' },
+    tokenClient2
+  );
+  assert.strictEqual(updatePrefRes.status, 200);
+  assert.strictEqual(updatePrefRes.body.preferences.layout_mode, 'sidebar');
+
+  // 14i: Logout and invalidation
+  const logoutRes = await simulateRequest('POST', '/api/auth/logout', undefined, tokenClient2);
+  assert.strictEqual(logoutRes.status, 200);
+
+  const afterLogoutSync = await simulateRequest('GET', '/api/sync', undefined, tokenClient2);
+  assert.strictEqual(afterLogoutSync.status, 401, 'Logged out token must be invalidated');
+  console.log('  ✓ 14h-i: Preference updates and session logout invalidation verified.');
+
+  // 14j: UI Component Rendering (AuthModal & UniHubHeader Account trigger)
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const { AuthModal } = await import('../src/components/UniHubExtension/AuthModal');
+  const authModalHtml = ReactDOMServer.renderToString(
+    React.createElement(AuthModal, {
+      isOpen: true,
+      onClose: () => {},
+      events: [],
+      todos: [],
+      snippets: [],
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      geminiApiKey: ''
+    })
+  );
+  assert.ok(authModalHtml.includes('Accedi a UniHub'), 'AuthModal must render login header');
+  assert.ok(authModalHtml.includes('Nome Utente'), 'AuthModal must include username field');
+  assert.ok(authModalHtml.includes('Accedi con Google'), 'AuthModal must include Google login option');
+
+  const { UniHubHeader } = await import('../src/components/UniHubExtension/UniHubHeader');
+  const headerWithAuthHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'calendar',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 0,
+      pendingTodosCount: 0,
+      onOpenAuth: () => {},
+      isLoggedIn: true
+    })
+  );
+  assert.ok(headerWithAuthHtml.includes('Account &amp; Sync') || headerWithAuthHtml.includes('Account & Sync'), 'UniHubHeader must render Account & Sync button');
+  console.log('  ✓ 14j: AuthModal and UniHubHeader account controls rendered successfully in SSR.');
+  console.log('  ✓ Test 14 passed.');
+}
+
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

@@ -5,6 +5,7 @@ import { UnifiedNotificationsView } from './UnifiedNotificationsView';
 import { TodoListView } from './TodoListView';
 import { ClipboardView } from './ClipboardView';
 import { SourcesModal } from './SourcesModal';
+import { AuthModal } from './AuthModal';
 import { AiScanReviewModal } from './AiScanReviewModal';
 import { syncEventToGoogleCalendar } from '../../utils/googleCalendar';
 import {
@@ -65,6 +66,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
 }) => {
   const [activeScreen, setActiveScreen] = useState<ExtensionView>('calendar');
   const [showSourcesModal, setShowSourcesModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Filter out any Alice or Valutami notifications
   const allowedNotifications = notifications.filter(
@@ -315,6 +317,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         snippetsCount={snippets.length}
         onTogglePopout={onTogglePopout}
         isPopup={isPopup}
+        onOpenAuth={() => setShowAuthModal(true)}
       />
 
       {/* Main Screen Content Body */}
@@ -380,6 +383,26 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           onDisconnectGoogle={handleDisconnectGoogle}
           geminiApiKey={geminiApiKey}
           setGeminiApiKey={setGeminiApiKey}
+        />
+      )}
+
+      {/* Auth & Sync Modal */}
+      {showAuthModal && (
+        <AuthModal
+          isOpen={showAuthModal}
+          onClose={() => setShowAuthModal(false)}
+          events={events}
+          todos={todos}
+          snippets={snippets}
+          sources={sources}
+          geminiApiKey={geminiApiKey}
+          onDataSynced={(data) => {
+            if (data.events) setEvents(data.events);
+            if (data.todos) setTodos(data.todos);
+            if (data.snippets) setSnippets(data.snippets);
+            if (data.preferences?.gemini_api_key) setGeminiApiKey(data.preferences.gemini_api_key);
+            onToastMessage('Dati sincronizzati con il database!');
+          }}
         />
       )}
 

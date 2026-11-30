@@ -8,7 +8,8 @@ import {
   Bell,
   ExternalLink,
   PanelRight,
-  MoreVertical
+  MoreVertical,
+  Database
 } from 'lucide-react';
 import { CalendarSourceState } from '../../types';
 import {
@@ -54,6 +55,8 @@ interface UniHubHeaderProps {
   pomodoroState?: PomodoroState;
   initialPomodoroState?: PomodoroState;
   onTogglePomodoro?: () => void;
+  onOpenAuth?: () => void;
+  isLoggedIn?: boolean;
 }
 
 export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
@@ -70,7 +73,9 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
   isPopup = false,
   pomodoroState,
   initialPomodoroState,
-  onTogglePomodoro
+  onTogglePomodoro,
+  onOpenAuth,
+  isLoggedIn = false
 }) => {
   const tabOrder: Array<'calendar' | 'todos' | 'clipboard'> = ['calendar', 'todos', 'clipboard'];
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -239,6 +244,27 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
                   />
                 </span>
               </button>
+
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  data-testid="header-open-auth-btn"
+                  onClick={(e) => {
+                    const details = (e.target as HTMLElement).closest('details');
+                    if (details) details.removeAttribute('open');
+                    onOpenAuth();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-800 hover:bg-slate-100 rounded-lg transition-colors text-left"
+                  title="Account e Sincronizzazione Database"
+                  aria-label="Account e Sincronizzazione"
+                >
+                  <Database size={14} className="text-slate-600 shrink-0" aria-hidden="true" />
+                  <span className="flex-1 truncate">Account & Sync</span>
+                  {isLoggedIn && (
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Account connesso" />
+                  )}
+                </button>
+              )}
 
               {onTogglePopout && (
                 <button

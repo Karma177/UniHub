@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, Calendar, Check, X, ChevronDown, Plus, AlertTriangle } from 'lucide-react';
 import { CalendarEvent } from '../../types';
-import { formatRelativeAcademicTime, formatItalianDateTime } from '../../utils/timeUtils';
+import { formatRelativeAcademicTime, formatIsoToItalianDateTime, parseItalianDateTimeInput } from '../../utils/timeUtils';
 
 interface AiScanReviewModalProps {
   events: Omit<CalendarEvent, 'id' | 'source'>[];
@@ -70,6 +70,7 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
   const [importedIndices, setImportedIndices] = useState<Set<number>>(new Set());
   const [highlightedDateIndex, setHighlightedDateIndex] = useState<number | null>(null);
   const [showPastSection, setShowPastSection] = useState(false);
+  const [rawDateInputs, setRawDateInputs] = useState<{ [key: string]: string }>({});
 
   // Duplicate detection against existing calendar events
   const isDuplicate = (evt: Omit<CalendarEvent, 'id' | 'source'>): boolean => {
@@ -310,22 +311,31 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
 
         {/* Essential Field 2: Data Inizio */}
         <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="block text-xs font-bold text-slate-700 uppercase">
-              Data Inizio
-            </label>
-            {evt.start && (
-              <span className="text-[11px] font-mono text-slate-600 font-semibold">
-                {formatItalianDateTime(evt.start)}
-              </span>
-            )}
-          </div>
+          <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+            Data Inizio (gg-mm-aa)
+          </label>
           <input
-            type="datetime-local"
-            value={formatDateTimeLocal(evt.start)}
-            onChange={(e) => handleDateTimeChange(idx, 'start', e.target.value)}
-            placeholder="Aggiungi data..."
-            className={`w-full bg-white border rounded-md px-2 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500 ${
+            type="text"
+            value={rawDateInputs[`start-${idx}`] ?? formatIsoToItalianDateTime(evt.start)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setRawDateInputs(prev => ({ ...prev, [`start-${idx}`]: val }));
+              if (!val.trim()) {
+                handleFieldChange(idx, 'start', null);
+              } else {
+                const parsed = parseItalianDateTimeInput(val);
+                if (parsed) {
+                  handleFieldChange(idx, 'start', parsed);
+                }
+              }
+            }}
+            onBlur={() => {
+              if (evt.start) {
+                setRawDateInputs(prev => ({ ...prev, [`start-${idx}`]: formatIsoToItalianDateTime(evt.start) }));
+              }
+            }}
+            placeholder="gg-mm-aa, HH:mm (es. 05-11-26, 15:00)"
+            className={`w-full bg-white border rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500 ${
               isHighlighted ? 'border-amber-400 ring-1 ring-amber-300' : 'border-slate-300'
             }`}
           />
@@ -350,21 +360,31 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
           {isDetailsOpen && (
             <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 space-y-2.5">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-slate-700 uppercase">
-                    Data Fine
-                  </label>
-                  {evt.end && (
-                    <span className="text-[11px] font-mono text-slate-600 font-semibold">
-                      {formatItalianDateTime(evt.end)}
-                    </span>
-                  )}
-                </div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Data Fine (gg-mm-aa)
+                </label>
                 <input
-                  type="datetime-local"
-                  value={formatDateTimeLocal(evt.end)}
-                  onChange={(e) => handleDateTimeChange(idx, 'end', e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                  type="text"
+                  value={rawDateInputs[`end-${idx}`] ?? formatIsoToItalianDateTime(evt.end)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setRawDateInputs(prev => ({ ...prev, [`end-${idx}`]: val }));
+                    if (!val.trim()) {
+                      handleFieldChange(idx, 'end', null);
+                    } else {
+                      const parsed = parseItalianDateTimeInput(val);
+                      if (parsed) {
+                        handleFieldChange(idx, 'end', parsed);
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    if (evt.end) {
+                      setRawDateInputs(prev => ({ ...prev, [`end-${idx}`]: formatIsoToItalianDateTime(evt.end) }));
+                    }
+                  }}
+                  placeholder="gg-mm-aa, HH:mm (es. 05-11-26, 17:00)"
+                  className="w-full bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                 />
               </div>
 

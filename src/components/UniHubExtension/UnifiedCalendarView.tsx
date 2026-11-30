@@ -8,7 +8,11 @@ import {
   getCalendarDayColumns,
   isSameDay,
   getHourSlots,
-  getUrgencyTheme
+  getUrgencyTheme,
+  formatIsoToItalianDate,
+  formatIsoToItalianDateTime,
+  parseItalianDateTimeInput,
+  parseItalianDateToYyyyMmDd
 } from '../../utils/timeUtils';
 import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, GraduationCap, Clock, Users, FileCheck } from 'lucide-react';
 
@@ -146,7 +150,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     setEditEventDetailsOpen(false);
     setEditEventTitle(evt.title);
     setEditEventCourse(evt.course || '');
-    setEditEventDate(formatDateForInput(evt.start));
+    setEditEventDate(formatIsoToItalianDate(evt.start));
     setEditEventStartTime(formatTimeForInput(evt.start));
     setEditEventEndTime(formatTimeForInput(evt.end));
     setEditEventLocation(evt.location || '');
@@ -158,7 +162,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     setEditingTodo(todo);
     setEditTodoText(todo.text);
     setEditTodoCourse(todo.course || '');
-    setEditTodoDueDate(formatDateTimeLocalForInput(todo.dueDate));
+    setEditTodoDueDate(formatIsoToItalianDateTime(todo.dueDate));
     setEditTodoPriority(todo.priority);
     setEditTodoCompleted(todo.completed);
   };
@@ -167,11 +171,12 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     e.preventDefault();
     if (!editingEvent || !editEventTitle.trim()) return;
 
-    const startIso = editEventDate && editEventStartTime
-      ? new Date(`${editEventDate}T${editEventStartTime}:00`).toISOString()
+    const yyyyMmDd = parseItalianDateToYyyyMmDd(editEventDate) || editEventDate;
+    const startIso = yyyyMmDd && editEventStartTime
+      ? new Date(`${yyyyMmDd}T${editEventStartTime}:00`).toISOString()
       : editingEvent.start;
-    const endIso = editEventDate && editEventEndTime
-      ? new Date(`${editEventDate}T${editEventEndTime}:00`).toISOString()
+    const endIso = yyyyMmDd && editEventEndTime
+      ? new Date(`${yyyyMmDd}T${editEventEndTime}:00`).toISOString()
       : editingEvent.end;
 
     const updated: CalendarEvent = {
@@ -193,11 +198,24 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     e.preventDefault();
     if (!editingTodo || !editTodoText.trim()) return;
 
+    let parsedDueDate: string | undefined;
+    if (editTodoDueDate.trim()) {
+      const parsed = parseItalianDateTimeInput(editTodoDueDate);
+      if (parsed) {
+        parsedDueDate = parsed;
+      } else {
+        const d = new Date(editTodoDueDate);
+        if (!isNaN(d.getTime())) {
+          parsedDueDate = d.toISOString();
+        }
+      }
+    }
+
     const updated: TodoItem = {
       ...editingTodo,
       text: editTodoText.trim(),
       course: editTodoCourse.trim() || undefined,
-      dueDate: editTodoDueDate ? new Date(editTodoDueDate).toISOString() : undefined,
+      dueDate: parsedDueDate,
       priority: editTodoPriority,
       completed: editTodoCompleted
     };
@@ -238,8 +256,9 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     e.preventDefault();
     if (!newTitle || !newDate) return;
 
-    const startIso = new Date(`${newDate}T${newStartTime}:00`).toISOString();
-    const endIso = new Date(`${newDate}T${newEndTime}:00`).toISOString();
+    const yyyyMmDd = parseItalianDateToYyyyMmDd(newDate) || newDate;
+    const startIso = new Date(`${yyyyMmDd}T${newStartTime}:00`).toISOString();
+    const endIso = new Date(`${yyyyMmDd}T${newEndTime}:00`).toISOString();
 
     const created: CalendarEvent = {
       id: 'manual-' + Math.random().toString(36).substring(2, 9),
@@ -1539,13 +1558,14 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data *</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data (gg-mm-aa) *</label>
                   <input
-                    type="date"
+                    type="text"
                     required
+                    placeholder="es. 05-11-26"
                     value={newDate}
                     onChange={(e) => setNewDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
@@ -1716,13 +1736,14 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data *</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data (gg-mm-aa) *</label>
                   <input
-                    type="date"
+                    type="text"
                     required
+                    placeholder="es. 05-11-26"
                     value={editEventDate}
                     onChange={(e) => setEditEventDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
@@ -1931,12 +1952,13 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
                   <input
-                    type="datetime-local"
+                    type="text"
+                    placeholder="gg-mm-aa, HH:mm"
                     value={editTodoDueDate}
                     onChange={(e) => setEditTodoDueDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>

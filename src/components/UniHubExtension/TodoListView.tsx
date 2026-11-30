@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { TodoItem, PriorityLevel } from '../../types';
-import { formatRelativeAcademicTime, formatEventDateTimeHeader, getUrgencyTheme } from '../../utils/timeUtils';
+import { formatRelativeAcademicTime, formatEventDateTimeHeader, getUrgencyTheme, formatIsoToItalianDateTime, parseItalianDateTimeInput } from '../../utils/timeUtils';
 import { CheckSquare, Square, Plus, Trash2, ListTodo, ChevronDown, Pencil, BookOpen, Flag } from 'lucide-react';
 
 interface TodoListViewProps {
@@ -65,7 +65,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     setEditingTodo(todo);
     setEditTodoText(todo.text);
     setEditTodoCourse(todo.course || '');
-    setEditTodoDueDate(formatDateTimeLocalForInput(todo.dueDate));
+    setEditTodoDueDate(formatIsoToItalianDateTime(todo.dueDate));
     setEditTodoPriority(todo.priority);
     setEditTodoCompleted(todo.completed);
   };
@@ -75,10 +75,15 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     if (!editingTodo || !editTodoText.trim()) return;
 
     let parsedDueDate: string | undefined;
-    if (editTodoDueDate) {
-      const d = new Date(editTodoDueDate);
-      if (!isNaN(d.getTime())) {
-        parsedDueDate = d.toISOString();
+    if (editTodoDueDate.trim()) {
+      const parsed = parseItalianDateTimeInput(editTodoDueDate);
+      if (parsed) {
+        parsedDueDate = parsed;
+      } else {
+        const d = new Date(editTodoDueDate);
+        if (!isNaN(d.getTime())) {
+          parsedDueDate = d.toISOString();
+        }
       }
     }
 
@@ -119,10 +124,15 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     if (!newText.trim()) return;
 
     let parsedDueDate: string | undefined;
-    if (newDueDate) {
-      const d = new Date(newDueDate);
-      if (!isNaN(d.getTime())) {
-        parsedDueDate = d.toISOString();
+    if (newDueDate.trim()) {
+      const parsed = parseItalianDateTimeInput(newDueDate);
+      if (parsed) {
+        parsedDueDate = parsed;
+      } else {
+        const d = new Date(newDueDate);
+        if (!isNaN(d.getTime())) {
+          parsedDueDate = d.toISOString();
+        }
       }
     }
 
@@ -252,12 +262,13 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza</label>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
               <input
-                type="datetime-local"
+                type="text"
+                placeholder="gg-mm-aa, HH:mm"
                 value={newDueDate}
                 onChange={(e) => setNewDueDate(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-900"
+                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-900"
               />
             </div>
 
@@ -471,12 +482,13 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
                   <input
-                    type="datetime-local"
+                    type="text"
+                    placeholder="gg-mm-aa, HH:mm"
                     value={editTodoDueDate}
                     onChange={(e) => setEditTodoDueDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>

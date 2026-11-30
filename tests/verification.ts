@@ -1048,9 +1048,15 @@ console.log('Test 10: Complete Refactor Verification');
   assert.strictEqual(uFuture.theme, 'neutral', 'Event in +5 days must have neutral urgency (not red)');
   assert.ok(uFuture.pillClass.includes('text-slate-900') && uFuture.pillClass.includes('bg-slate-100'), 'Neutral urgency must use slate colors');
 
-  // 10c: Italian Date Formatting
+  // 10c: Italian Date Formatting & Parsing (gg-mm-aa)
+  const { formatIsoToItalianDate, formatIsoToItalianDateTime, parseItalianDateTimeInput, parseItalianDateToYyyyMmDd } = await import('../src/utils/timeUtils');
   assert.strictEqual(formatItalianDate(futureDate), '28/11/2026', 'formatItalianDate must output dd/mm/yyyy');
   assert.strictEqual(formatItalianDateTime(todayDate), '23/11/2026 · 15:00', 'formatItalianDateTime must output dd/mm/yyyy · HH:mm in 24h format');
+  assert.strictEqual(formatIsoToItalianDate(futureDate), '28-11-26', 'formatIsoToItalianDate must output dd-mm-aa');
+  assert.strictEqual(formatIsoToItalianDateTime(todayDate), '23-11-26, 15:00', 'formatIsoToItalianDateTime must output dd-mm-aa, HH:mm');
+  assert.strictEqual(parseItalianDateToYyyyMmDd('05-11-26'), '2026-11-05', 'parseItalianDateToYyyyMmDd must parse 05-11-26 to 2026-11-05');
+  const parsedIso = parseItalianDateTimeInput('05-11-26, 15:00');
+  assert.ok(parsedIso && parsedIso.includes('2026-11-05'), 'parseItalianDateTimeInput must parse 05-11-26, 15:00 to 2026-11-05');
 
   // 10d: Source code checks for Duration Chips, In-line Filters, Clipboard features, and Time Grid Auto-scroll
   const calendarCode = fs.readFileSync('src/components/UniHubExtension/UnifiedCalendarView.tsx', 'utf-8');
@@ -1059,15 +1065,21 @@ console.log('Test 10: Complete Refactor Verification');
   assert.ok(calendarCode.includes('Personalizzata'), 'UnifiedCalendarView must provide Personalizzata option for custom end time');
   assert.ok(calendarCode.includes('timeGridScrollRef'), 'UnifiedCalendarView must feature scrollable time grid viewport with ref');
   assert.ok(calendarCode.includes('scrollTo'), 'UnifiedCalendarView must automatically scroll to current hour');
+  assert.ok(calendarCode.includes('Data (gg-mm-aa)'), 'UnifiedCalendarView must ask for date in gg-mm-aa format');
 
   const todoCode = fs.readFileSync('src/components/UniHubExtension/TodoListView.tsx', 'utf-8');
   assert.ok(todoCode.includes('Tutti') && todoCode.includes('Da fare') && todoCode.includes('Fatti'), 'TodoListView must feature in-line segmented filter with Tutti, Da fare, Fatti');
   assert.ok(todoCode.includes('sortedTodos'), 'TodoListView must sort tasks by urgency with completed at bottom');
+  assert.ok(todoCode.includes('Scadenza (gg-mm-aa)'), 'TodoListView must ask for deadline in gg-mm-aa format');
 
   const clipboardCode = fs.readFileSync('src/components/UniHubExtension/ClipboardView.tsx', 'utf-8');
   assert.ok(clipboardCode.includes('role="button"'), 'ClipboardView card must be clickable to copy');
   assert.ok(clipboardCode.includes('••••'), 'ClipboardView must support sensitive data masking');
   assert.ok(clipboardCode.includes('Espandi') && clipboardCode.includes('Riduci'), 'ClipboardView must feature expandable text preview');
+
+  const aiScanCode = fs.readFileSync('src/components/UniHubExtension/AiScanReviewModal.tsx', 'utf-8');
+  assert.ok(aiScanCode.includes('Data Inizio (gg-mm-aa)'), 'AiScanReviewModal must feature Data Inizio in gg-mm-aa format');
+  assert.ok(!aiScanCode.includes('{formatItalianDateTime(evt.start)}'), 'AiScanReviewModal must NOT repeat date in header row above input field');
 
   console.log('  ✓ Test 10 passed: Complete refactor suite verified (CSP, Urgency, Duration chips, In-line filters, Clipboard, 3-Day Grid).');
 }

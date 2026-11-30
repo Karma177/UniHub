@@ -156,6 +156,94 @@ export function formatItalianDate(isoDateStr?: string | null): string {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+/**
+ * Formats an ISO string to compact Italian input format "GG-MM-AA" (e.g. "05-11-26")
+ */
+export function formatIsoToItalianDate(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const aa = String(d.getFullYear()).slice(-2);
+  return `${dd}-${mm}-${aa}`;
+}
+
+/**
+ * Formats an ISO string to compact Italian input format "GG-MM-AA, HH:mm" (e.g. "05-11-26, 15:00")
+ */
+export function formatIsoToItalianDateTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const aa = String(d.getFullYear()).slice(-2);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}-${mm}-${aa}, ${hh}:${min}`;
+}
+
+/**
+ * Parses an Italian date string (supports "GG-MM-AA", "GG-MM-AAAA", "GG/MM/AA", "GG/MM/AAAA",
+ * optionally with time ", HH:mm" or " HH:mm" or " · HH:mm") into a valid ISO string.
+ */
+export function parseItalianDateTimeInput(inputStr: string, defaultHour = 9, defaultMinute = 0): string | null {
+  if (!inputStr || !inputStr.trim()) return null;
+  const str = inputStr.trim();
+
+  // Match: GG[-/]MM[-/]AA(AA) with optional time (HH[:.]MM)
+  const regex = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:[,\s·T]+(\d{1,2})[:.](\d{2}))?$/;
+  const match = str.match(regex);
+  if (!match) {
+    // Fallback: try standard Date parse if user typed an ISO string (e.g. 2026-11-05T15:00)
+    const fallbackDate = new Date(str);
+    if (!isNaN(fallbackDate.getTime())) return fallbackDate.toISOString();
+    return null;
+  }
+
+  const day = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  let year = parseInt(match[3], 10);
+  if (year < 100) {
+    // 2-digit year: 26 -> 2026
+    year = 2000 + year;
+  }
+
+  let hour = defaultHour;
+  let minute = defaultMinute;
+  if (match[4] !== undefined && match[5] !== undefined) {
+    hour = parseInt(match[4], 10);
+    minute = parseInt(match[5], 10);
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return null;
+  }
+
+  const date = new Date(year, month - 1, day, hour, minute, 0);
+  if (isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
+/**
+ * Parses Italian date "GG-MM-AA" or "GG-MM-AAAA" into YYYY-MM-DD
+ */
+export function parseItalianDateToYyyyMmDd(dateStr: string): string | null {
+  if (!dateStr || !dateStr.trim()) return null;
+  const match = dateStr.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+  if (!match) {
+    // If it's already YYYY-MM-DD
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) return dateStr.trim();
+    return null;
+  }
+  const day = String(parseInt(match[1], 10)).padStart(2, '0');
+  const month = String(parseInt(match[2], 10)).padStart(2, '0');
+  let year = parseInt(match[3], 10);
+  if (year < 100) year = 2000 + year;
+  return `${year}-${month}-${day}`;
+}
+
 export function formatTimeRange(startIso?: string | null, endIso?: string | null): string {
   if (!startIso) return '';
   const dStart = new Date(startIso);

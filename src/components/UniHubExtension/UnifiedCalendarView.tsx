@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { CalendarEvent, EventCategory, TodoItem, PriorityLevel, CalendarViewMode } from '../../types';
 import {
   formatRelativeAcademicTime,
@@ -113,6 +113,9 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const [newEndTime, setNewEndTime] = useState('16:00');
   const [newLocation, setNewLocation] = useState('');
   const [newCategory, setNewCategory] = useState<EventCategory>('lezione');
+  const [customDurationOpen, setCustomDurationOpen] = useState(false);
+  const [editCustomDurationOpen, setEditCustomDurationOpen] = useState(false);
+  const timeGridScrollRef = useRef<HTMLDivElement>(null);
 
   const currentViewMode = viewMode ?? internalViewMode;
   const effectiveDisplayMode = currentViewMode === 'list' ? 'list' : displayMode;
@@ -254,6 +257,28 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     setNewCourse('');
     setNewLocation('');
     setShowAddModal(false);
+  };
+
+  const computeEndTime = (startTime: string, minutes: number): string => {
+    if (!startTime) return '';
+    const [hStr, mStr] = startTime.split(':');
+    const h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10);
+    if (isNaN(h) || isNaN(m)) return '';
+    const total = h * 60 + m + minutes;
+    const newH = Math.floor(total / 60) % 24;
+    const newM = total % 60;
+    return `${String(newH).padStart(2, '0')}:${String(newM).padStart(2, '0')}`;
+  };
+
+  const calculateDuration = (startTime: string, endTime: string): number | null => {
+    if (!startTime || !endTime) return null;
+    const [sh, sm] = startTime.split(':').map(Number);
+    const [eh, em] = endTime.split(':').map(Number);
+    if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return null;
+    let diff = (eh * 60 + em) - (sh * 60 + sm);
+    if (diff < 0) diff += 24 * 60;
+    return diff;
   };
 
   const getCategoryBadgeClass = (category: EventCategory) => {
@@ -448,6 +473,15 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const hourSlots = getHourSlots(minHour, maxHour);
   const totalGridHeight = hourSlots.length * HOUR_HEIGHT;
   const laidOutColumns = columnEntries.map(entries => assignOverlapLanes(entries));
+
+  // Auto-scroll to current hour when entering 1day or 3days time-grid
+  useEffect(() => {
+    if (effectiveDisplayMode !== 'list' && timeGridScrollRef.current) {
+      const currentH = refNow.getHours();
+      const targetPx = Math.max(0, ((currentH - minHour) * HOUR_HEIGHT) - 40);
+      timeGridScrollRef.current.scrollTo({ top: targetPx, behavior: 'smooth' });
+    }
+  }, [currentViewMode, effectiveDisplayMode, minHour]);
 
   // Combined chronological feed for 'list' view (no day dividers)
   type ListFeedItem =
@@ -1232,46 +1266,65 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               </div>
             )}
 
-            {/* Time Axis & Day Columns */}
+            {/* Scrollable Time Grid Viewport with Current Hour Auto-Scroll */}
             <div
-              className={`grid ${
-                numDays === 1
-                  ? 'grid-cols-[44px_minmax(0,1fr)]'
-                  : 'grid-cols-[44px_repeat(3,minmax(0,1fr))]'
-              } relative`}
-              style={{ height: `${totalGridHeight}px` }}
+              ref={timeGridScrollRef}
+              className="overflow-y-auto max-h-[480px] relative scroll-smooth"
             >
-              {/* Hour Gutter */}
-              <div className="relative bg-slate-50/70 select-none">
-                {hourSlots.map((slot, idx) => (
-                  <div
-                    key={slot}
-                    style={{ top: `${idx * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
-                    className="absolute left-0 right-0 border-t border-slate-100 px-1 pt-0.5 text-[10px] font-mono text-slate-500 text-right pr-1.5"
-                  >
-                    {slot}
-                  </div>
-                ))}
-              </div>
+              {/* Time Axis & Day Columns */}
+              <div
+                className={`grid ${
+                  numDays === 1
+                    ? 'grid-cols-[44px_minmax(0,1fr)]'
+                    : 'grid-cols-[44px_repeat(3,minmax(0,1fr))]'
+                } relative`}
+                style={{ height: `${totalGridHeight}px` }}
+              >
+                {/* Hour Gutter */}
+                <div className="relative bg-slate-50/70 select-none">
+                  {hourSlots.map((slot, idx) => (
+                    <div
+                      key={slot}
+                      style={{ top: `${idx * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
+                      className="absolute left-0 right-0 border-t border-slate-100 px-1 pt-0.5 text-[10px] font-mono text-slate-500 text-right pr-1.5"
+                    >
+                      {slot}
+                    </div>
+                  ))}
+                </div>
 
-              {/* Day Columns */}
-              {dayColumns.map((col, colIdx) => {
-                const items = laidOutColumns[colIdx] || [];
-                return (
-                  <div
-                    key={col.isoDateStr}
-                    className={`relative border-l border-slate-200/80 min-w-0 ${
-                      col.isToday ? 'bg-blue-50/15' : 'bg-white'
-                    }`}
-                  >
-                    {/* Horizontal Hour Lines */}
-                    {hourSlots.map((slot, idx) => (
-                      <div
-                        key={slot}
-                        style={{ top: `${idx * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
-                        className="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
-                      />
-                    ))}
+                {/* Day Columns */}
+                {dayColumns.map((col, colIdx) => {
+                  const items = laidOutColumns[colIdx] || [];
+                  return (
+                    <div
+                      key={col.isoDateStr}
+                      className={`relative border-l border-slate-200/80 min-w-0 ${
+                        col.isToday ? 'bg-blue-50/15' : 'bg-white'
+                      }`}
+                    >
+                      {/* Horizontal Hour Lines */}
+                      {hourSlots.map((slot, idx) => (
+                        <div
+                          key={slot}
+                          style={{ top: `${idx * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
+                          className="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
+                        />
+                      ))}
+
+                      {/* Real-time Indicator Line if Today */}
+                      {col.isToday && (
+                        <div
+                          style={{
+                            top: `${Math.max(0, ((refNow.getHours() * 60 + refNow.getMinutes() - minHour * 60) / 60) * HOUR_HEIGHT)}px`
+                          }}
+                          className="absolute left-0 right-0 z-10 pointer-events-none flex items-center"
+                          title={`Ora attuale: ${String(refNow.getHours()).padStart(2, '0')}:${String(refNow.getMinutes()).padStart(2, '0')}`}
+                        >
+                          <div className="w-2 h-2 rounded-full bg-rose-600 -ml-1 shrink-0 shadow-2xs" />
+                          <div className="h-0.5 w-full bg-rose-600/80" />
+                        </div>
+                      )}
 
                     {/* Positioned Event & Todo Blocks */}
                     {items.map((item) => {
@@ -1459,6 +1512,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 );
               })}
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -1524,13 +1578,58 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 {addEventDetailsOpen && (
                   <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 space-y-2.5">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Fine</label>
-                      <input
-                        type="time"
-                        value={newEndTime}
-                        onChange={(e) => setNewEndTime(e.target.value)}
-                        className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
-                      />
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1.5">Durata / Ora Fine</label>
+                      <div className="flex items-center gap-1.5 flex-wrap mb-2">
+                        {[
+                          { label: '30 min', mins: 30 },
+                          { label: '1h', mins: 60 },
+                          { label: '2h', mins: 120 }
+                        ].map((chip) => {
+                          const isSelected = calculateDuration(newStartTime, newEndTime) === chip.mins;
+                          return (
+                            <button
+                              key={chip.label}
+                              type="button"
+                              onClick={() => {
+                                setNewEndTime(computeEndTime(newStartTime, chip.mins));
+                                setCustomDurationOpen(false);
+                              }}
+                              className={`px-2 py-0.5 text-xs rounded-lg font-bold border transition-colors ${
+                                isSelected
+                                  ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => setCustomDurationOpen(!customDurationOpen)}
+                          className={`px-2 py-0.5 text-xs rounded-lg font-bold border transition-colors ${
+                            customDurationOpen || ![30, 60, 120].includes(calculateDuration(newStartTime, newEndTime) ?? -1)
+                              ? 'bg-slate-200 text-slate-900 border-slate-400'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          Personalizzata
+                        </button>
+                      </div>
+
+                      {(customDurationOpen || ![30, 60, 120].includes(calculateDuration(newStartTime, newEndTime) ?? -1)) && (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="time"
+                            value={newEndTime}
+                            onChange={(e) => setNewEndTime(e.target.value)}
+                            className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                          />
+                          <span className="text-xs font-mono text-slate-500 shrink-0">
+                            Fine: {newEndTime || '--:--'}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <div>
@@ -1656,13 +1755,58 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 {editEventDetailsOpen && (
                   <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 space-y-2.5">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Ora Fine</label>
-                      <input
-                        type="time"
-                        value={editEventEndTime}
-                        onChange={(e) => setEditEventEndTime(e.target.value)}
-                        className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
-                      />
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1.5">Durata / Ora Fine</label>
+                      <div className="flex items-center gap-1.5 flex-wrap mb-2">
+                        {[
+                          { label: '30 min', mins: 30 },
+                          { label: '1h', mins: 60 },
+                          { label: '2h', mins: 120 }
+                        ].map((chip) => {
+                          const isSelected = calculateDuration(editEventStartTime, editEventEndTime) === chip.mins;
+                          return (
+                            <button
+                              key={chip.label}
+                              type="button"
+                              onClick={() => {
+                                setEditEventEndTime(computeEndTime(editEventStartTime, chip.mins));
+                                setEditCustomDurationOpen(false);
+                              }}
+                              className={`px-2 py-0.5 text-xs rounded-lg font-bold border transition-colors ${
+                                isSelected
+                                  ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => setEditCustomDurationOpen(!editCustomDurationOpen)}
+                          className={`px-2 py-0.5 text-xs rounded-lg font-bold border transition-colors ${
+                            editCustomDurationOpen || ![30, 60, 120].includes(calculateDuration(editEventStartTime, editEventEndTime) ?? -1)
+                              ? 'bg-slate-200 text-slate-900 border-slate-400'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          Personalizzata
+                        </button>
+                      </div>
+
+                      {(editCustomDurationOpen || ![30, 60, 120].includes(calculateDuration(editEventStartTime, editEventEndTime) ?? -1)) && (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="time"
+                            value={editEventEndTime}
+                            onChange={(e) => setEditEventEndTime(e.target.value)}
+                            className="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                          />
+                          <span className="text-xs font-mono text-slate-500 shrink-0">
+                            Fine: {editEventEndTime || '--:--'}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <div>

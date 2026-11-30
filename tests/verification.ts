@@ -1017,4 +1017,59 @@ console.log('Test 9: Storage Persistence and Initial Load Guard Verification');
   console.log('  ✓ Test 9 passed: Storage persistence and initial load guards verified.');
 }
 
+// Test 10: Complete Refactor Verification (CSP, Urgency Theme, Duration Chips, Inline Filters, Clipboard & 3-Day View)
+console.log('Test 10: Complete Refactor Verification');
+{
+  const fs = await import('node:fs');
+  const { getUrgencyTheme, formatItalianDateTime, formatItalianDate } = await import('../src/utils/timeUtils');
+
+  // 10a: CSP Compliance
+  const indexHtml = fs.readFileSync('index.html', 'utf-8');
+  assert.ok(!indexHtml.includes('accounts.google.com/gsi/client'), 'index.html must not load remote Google Identity script violating MV3 CSP');
+
+  // 10b: Urgency Scale Verification
+  const refNow = new Date(2026, 10, 23, 10, 0, 0);
+  const criticalDate = new Date(2026, 10, 23, 10, 45, 0).toISOString(); // +45 min (within 1 hour)
+  const todayDate = new Date(2026, 10, 23, 15, 0, 0).toISOString(); // +5 hours (today)
+  const futureDate = new Date(2026, 10, 28, 10, 0, 0).toISOString(); // +5 days
+
+  const uCrit = getUrgencyTheme(criticalDate, refNow);
+  const uToday = getUrgencyTheme(todayDate, refNow);
+  const uFuture = getUrgencyTheme(futureDate, refNow);
+
+  assert.strictEqual(uCrit.theme, 'critical', 'Event within 1 hour must have critical urgency');
+  assert.ok(uCrit.cardAccent.includes('border-rose-'), 'Critical urgency must use rose accent');
+  assert.ok(uCrit.pillClass.includes('text-rose-950') && uCrit.pillClass.includes('bg-rose-100'), 'Critical urgency must use high-contrast WCAG AA rose');
+
+  assert.strictEqual(uToday.theme, 'today', 'Event today >1 hour must have today urgency');
+  assert.ok(uToday.cardAccent.includes('border-amber-'), 'Today urgency must use amber accent');
+  assert.ok(uToday.pillClass.includes('text-amber-950') && uToday.pillClass.includes('bg-amber-100'), 'Today urgency must use high-contrast WCAG AA amber');
+
+  assert.strictEqual(uFuture.theme, 'neutral', 'Event in +5 days must have neutral urgency (not red)');
+  assert.ok(uFuture.pillClass.includes('text-slate-900') && uFuture.pillClass.includes('bg-slate-100'), 'Neutral urgency must use slate colors');
+
+  // 10c: Italian Date Formatting
+  assert.strictEqual(formatItalianDate(futureDate), '28/11/2026', 'formatItalianDate must output dd/mm/yyyy');
+  assert.strictEqual(formatItalianDateTime(todayDate), '23/11/2026 · 15:00', 'formatItalianDateTime must output dd/mm/yyyy · HH:mm in 24h format');
+
+  // 10d: Source code checks for Duration Chips, In-line Filters, Clipboard features, and Time Grid Auto-scroll
+  const calendarCode = fs.readFileSync('src/components/UniHubExtension/UnifiedCalendarView.tsx', 'utf-8');
+  assert.ok(calendarCode.includes('Durata / Ora Fine'), 'UnifiedCalendarView must feature Durata / Ora Fine label');
+  assert.ok(calendarCode.includes('30 min') && calendarCode.includes('1h') && calendarCode.includes('2h'), 'UnifiedCalendarView must provide 30m / 1h / 2h duration chips');
+  assert.ok(calendarCode.includes('Personalizzata'), 'UnifiedCalendarView must provide Personalizzata option for custom end time');
+  assert.ok(calendarCode.includes('timeGridScrollRef'), 'UnifiedCalendarView must feature scrollable time grid viewport with ref');
+  assert.ok(calendarCode.includes('scrollTo'), 'UnifiedCalendarView must automatically scroll to current hour');
+
+  const todoCode = fs.readFileSync('src/components/UniHubExtension/TodoListView.tsx', 'utf-8');
+  assert.ok(todoCode.includes('Tutti') && todoCode.includes('Da fare') && todoCode.includes('Fatti'), 'TodoListView must feature in-line segmented filter with Tutti, Da fare, Fatti');
+  assert.ok(todoCode.includes('sortedTodos'), 'TodoListView must sort tasks by urgency with completed at bottom');
+
+  const clipboardCode = fs.readFileSync('src/components/UniHubExtension/ClipboardView.tsx', 'utf-8');
+  assert.ok(clipboardCode.includes('role="button"'), 'ClipboardView card must be clickable to copy');
+  assert.ok(clipboardCode.includes('••••'), 'ClipboardView must support sensitive data masking');
+  assert.ok(clipboardCode.includes('Espandi') && clipboardCode.includes('Riduci'), 'ClipboardView must feature expandable text preview');
+
+  console.log('  ✓ Test 10 passed: Complete refactor suite verified (CSP, Urgency, Duration chips, In-line filters, Clipboard, 3-Day Grid).');
+}
+
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

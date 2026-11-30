@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, Calendar, Check, X, ChevronDown, Plus, AlertTriangle } from 'lucide-react';
 import { CalendarEvent } from '../../types';
-import { formatRelativeAcademicTime } from '../../utils/timeUtils';
+import { formatRelativeAcademicTime, formatItalianDateTime } from '../../utils/timeUtils';
 
 interface AiScanReviewModalProps {
   events: Omit<CalendarEvent, 'id' | 'source'>[];
@@ -310,9 +310,16 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
 
         {/* Essential Field 2: Data Inizio */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-            Data Inizio
-          </label>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block text-xs font-bold text-slate-700 uppercase">
+              Data Inizio
+            </label>
+            {evt.start && (
+              <span className="text-[11px] font-mono text-slate-600 font-semibold">
+                {formatItalianDateTime(evt.start)}
+              </span>
+            )}
+          </div>
           <input
             type="datetime-local"
             value={formatDateTimeLocal(evt.start)}
@@ -343,9 +350,16 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
           {isDetailsOpen && (
             <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 space-y-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Data Fine
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                    Data Fine
+                  </label>
+                  {evt.end && (
+                    <span className="text-[11px] font-mono text-slate-600 font-semibold">
+                      {formatItalianDateTime(evt.end)}
+                    </span>
+                  )}
+                </div>
                 <input
                   type="datetime-local"
                   value={formatDateTimeLocal(evt.end)}

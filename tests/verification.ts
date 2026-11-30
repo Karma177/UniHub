@@ -1055,11 +1055,21 @@ console.log('Test 10: Complete Refactor Verification');
   assert.strictEqual(uFuture.theme, 'neutral', 'Event in +5 days must have neutral urgency (not red)');
   assert.ok(uFuture.pillClass.includes('text-slate-900') && uFuture.pillClass.includes('bg-slate-100'), 'Neutral urgency must use slate colors');
 
-  // Priorities: alta -> red, media -> yellow
-  const uAlta = getUrgencyTheme(futureDate, refNow, 'alta');
-  assert.strictEqual(uAlta.theme, 'critical', 'High priority must map to critical (red)');
-  const uMedia = getUrgencyTheme(futureDate, refNow, 'media');
-  assert.strictEqual(uMedia.theme, 'today', 'Medium priority must map to today (yellow)');
+  // Priority Flag styles match the event deadline's urgency theme:
+  // "le flag URGENTE e IMPORTANTE devono rispecchiare il colore già definito dell'evento"
+  const { getPriorityFlagStyle } = await import('../src/utils/timeUtils');
+
+  // Scadenza <= 1gg (rosso): sia urgente che importante sono rossi
+  const flagStyle1Day = getPriorityFlagStyle(uToday.theme);
+  assert.ok(flagStyle1Day.badgeClass.includes('border-rose-') && flagStyle1Day.badgeClass.includes('text-rose-950'), 'Deadline <=1gg flag must be red (e.g. importante scade entro 1gg -> rosso)');
+
+  // Scadenza <= 3gg (giallo): sia urgente che importante sono gialli
+  const flagStyle3Days = getPriorityFlagStyle(u3Days.theme);
+  assert.ok(flagStyle3Days.badgeClass.includes('border-amber-') && flagStyle3Days.badgeClass.includes('text-amber-950'), 'Deadline <=3gg flag must be yellow (e.g. urgente scade entro 3gg -> giallo)');
+
+  // Scadenza > 3gg (neutro): i flag sono neutri (slate)
+  const flagStyleFuture = getPriorityFlagStyle(uFuture.theme);
+  assert.ok(flagStyleFuture.badgeClass.includes('border-slate-'), 'Deadline >3gg flag must be neutral slate');
 
   // Calendar Event Header format tests
   const { formatCalendarEventHeader } = await import('../src/utils/timeUtils');

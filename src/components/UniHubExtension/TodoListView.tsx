@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { TodoItem, PriorityLevel } from '../../types';
-import { formatRelativeAcademicTime, formatEventDateTimeHeader, getUrgencyTheme, formatIsoToItalianDateTime, parseItalianDateTimeInput } from '../../utils/timeUtils';
+import { formatRelativeAcademicTime, formatEventDateTimeHeader, getUrgencyTheme, getPriorityFlagStyle, formatIsoToItalianDateTime, parseItalianDateTimeInput } from '../../utils/timeUtils';
 import { CheckSquare, Square, Plus, Trash2, ListTodo, ChevronDown, Pencil, BookOpen, Flag } from 'lucide-react';
 
 interface TodoListViewProps {
@@ -316,13 +316,15 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
             const isExpanded = expandedTodoIds.has(todo.id);
 
-            const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow, todo.priority);
+            const urgencyInfo = getUrgencyTheme(todo.dueDate, refNow);
             let cardAccent = urgencyInfo.cardAccent;
             let relPillClass = urgencyInfo.pillClass;
             if (todo.completed) {
               cardAccent = 'border-slate-200 border-l-4 border-l-emerald-600 bg-slate-50/70 opacity-60';
               relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
             }
+            const flagStyle = getPriorityFlagStyle(urgencyInfo.theme);
+            const flagLabel = todo.priority === 'alta' ? 'Urgente' : todo.priority === 'media' ? 'Importante' : null;
 
             return (
               <div
@@ -386,25 +388,14 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                           </span>
                         )}
 
-                        {/* Flag Urgente (priorità alta - rosso) */}
-                        {!todo.completed && todo.priority === 'alta' && (
+                        {/* Flag URGENTE / IMPORTANTE matching event deadline color */}
+                        {flagLabel && !todo.completed && (
                           <span
-                            className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-950 bg-rose-100 border border-rose-300 px-1.5 py-0.5 rounded"
-                            title="Priorità alta (urgente)"
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold border px-1.5 py-0.5 rounded ${flagStyle.badgeClass}`}
+                            title={`Priorità: ${flagLabel}`}
                           >
-                            <Flag size={10} className="fill-rose-700 text-rose-700" aria-hidden="true" />
-                            <span>Urgente</span>
-                          </span>
-                        )}
-
-                        {/* Flag Importante (priorità media - giallo) */}
-                        {!todo.completed && todo.priority === 'media' && (
-                          <span
-                            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-950 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded"
-                            title="Priorità media (importante)"
-                          >
-                            <Flag size={10} className="fill-amber-600 text-amber-600" aria-hidden="true" />
-                            <span>Importante</span>
+                            <Flag size={10} className={flagStyle.flagIconClass} aria-hidden="true" />
+                            <span>{flagLabel}</span>
                           </span>
                         )}
                       </div>

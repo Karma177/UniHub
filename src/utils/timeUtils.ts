@@ -173,37 +173,20 @@ export function formatCalendarEventHeader(
 export type UrgencyTheme = 'critical' | 'today' | 'neutral' | 'past';
 
 /**
- * Single visual urgency & importance scale conforming to user specification:
- * - ROSSO ('critical'): scadenze entro 1gg (<=24 ore o oggi o scadute) o priorità alta ('urgente')
- * - GIALLO ('today'): scadenze entro 3gg (<=3 giorni) o priorità media ('importante')
- * - NEUTRO ('neutral'): scadenze oltre 3gg
+ * Visual urgency scale based on event deadline:
+ * - ROSSO ('critical'): scadenze entro 1gg (oggi, o entro 24h, o scadute)
+ * - GIALLO ('today'): scadenze entro 3gg (tra 2 e 3 giorni)
+ * - NEUTRO ('neutral'): scadenze oltre 3gg o senza data
  */
 export function getUrgencyTheme(
   isoDateStr?: string | null,
-  now: Date = new Date(),
-  priority?: PriorityLevel
+  now: Date = new Date()
 ): {
   theme: UrgencyTheme;
   cardAccent: string;
   pillClass: string;
 } {
-  // If manual priority is alta -> ROSSO
-  if (priority === 'alta') {
-    return {
-      theme: 'critical',
-      cardAccent: 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50/25',
-      pillClass: 'bg-rose-100 text-rose-950 border-rose-300'
-    };
-  }
-
   if (!isoDateStr) {
-    if (priority === 'media') {
-      return {
-        theme: 'today',
-        cardAccent: 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25',
-        pillClass: 'bg-amber-100 text-amber-950 border-amber-300'
-      };
-    }
     return {
       theme: 'neutral',
       cardAccent: 'border-slate-200 border-l-4 border-l-slate-400 bg-white',
@@ -246,8 +229,8 @@ export function getUrgencyTheme(
     };
   }
 
-  // GIALLO: Scadenze entro 3gg (tra 2 e 3 giorni) o priorità media
-  if (calendarDiffDays <= 3 || priority === 'media') {
+  // GIALLO: Scadenze entro 3gg (tra 2 e 3 giorni)
+  if (calendarDiffDays <= 3) {
     return {
       theme: 'today',
       cardAccent: 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/25',
@@ -261,6 +244,38 @@ export function getUrgencyTheme(
     cardAccent: 'border-slate-200 border-l-4 border-l-blue-600 bg-white',
     pillClass: 'bg-slate-100 text-slate-900 border-slate-300'
   };
+}
+
+/**
+ * Returns badge and icon styles for priority flags (URGENTE / IMPORTANTE)
+ * matching the event's deadline urgency theme:
+ * - Scadenza <= 1gg: Rosso
+ * - Scadenza <= 3gg: Giallo
+ * - Scadenza > 3gg o senza data: Neutro (slate)
+ */
+export function getPriorityFlagStyle(theme: UrgencyTheme): {
+  badgeClass: string;
+  flagIconClass: string;
+} {
+  switch (theme) {
+    case 'critical':
+      return {
+        badgeClass: 'bg-rose-100 text-rose-950 border-rose-300',
+        flagIconClass: 'fill-rose-700 text-rose-700'
+      };
+    case 'today':
+      return {
+        badgeClass: 'bg-amber-100 text-amber-950 border-amber-300',
+        flagIconClass: 'fill-amber-600 text-amber-600'
+      };
+    case 'neutral':
+    case 'past':
+    default:
+      return {
+        badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+        flagIconClass: 'fill-slate-600 text-slate-600'
+      };
+  }
 }
 
 export function formatItalianDateTime(isoDateStr?: string | null): string {

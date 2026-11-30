@@ -486,7 +486,7 @@ console.log('Test 5: React Component Rendering and DOM Inspection');
   assert.ok(!headerHtml.includes('1. Calendario') && !headerHtml.includes('2. To-Do'), 'UniHubHeader must not render old numbered tab labels');
   assert.ok(headerHtml.includes('>3<'), 'Bell icon must display unread count badge');
   assert.ok(headerHtml.includes('>2<'), 'To-Do tab must display pending count badge');
-  assert.ok(headerHtml.includes('>4<'), 'Clipboard tab must display snippets count badge');
+  assert.ok(!headerHtml.includes('>4<'), 'Clipboard tab must NOT display snippets count badge (badges signify required user action)');
   console.log('  ✓ 5c: UniHubHeader rendered successfully with minimal header and 3 icon-only tabs.');
 
   // 5d: Render TodoListView and ClipboardView

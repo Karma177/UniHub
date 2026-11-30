@@ -101,6 +101,19 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     return true;
   });
 
+  // Sort by urgency: pending tasks first (overdue, today, upcoming, unscheduled), completed tasks at the bottom
+  const sortedTodos = [...filteredTodos].sort((a, b) => {
+    if (a.completed !== b.completed) {
+      return a.completed ? 1 : -1;
+    }
+    if (a.dueDate && b.dueDate) {
+      return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+    }
+    if (a.dueDate && !b.dueDate) return -1;
+    if (!a.dueDate && b.dueDate) return 1;
+    return 0;
+  });
+
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newText.trim()) return;
@@ -136,13 +149,68 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
 
   return (
     <div className="space-y-3 font-sans">
-      {/* Compact Header */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-1.5">
+      {/* Compact Header with In-line Filter (Tutti / Da fare / Fatti) & Add button */}
+      <div className="flex items-center justify-between gap-1.5 px-0.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <CheckSquare size={15} className="text-blue-700 shrink-0" aria-hidden="true" />
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
             To-Do
           </h2>
+        </div>
+
+        {/* In-line Filter Controls: Tutti / Da fare / Fatti */}
+        <div
+          role="group"
+          aria-label="Filtra attività"
+          className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px] font-semibold"
+        >
+          <button
+            type="button"
+            onClick={() => setFilterState('all')}
+            aria-label="Tutte le attività"
+            title="Tutte"
+            aria-pressed={filterState === 'all'}
+            className={`px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 ${
+              filterState === 'all'
+                ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>Tutti</span>
+            <span className="tabular-nums text-[10px] opacity-80">({totalCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterState('pending')}
+            aria-label="Attività da fare"
+            title="Da fare"
+            aria-pressed={filterState === 'pending'}
+            className={`px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 ${
+              filterState === 'pending'
+                ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>Da fare</span>
+            <span className="tabular-nums text-[10px] opacity-80">({pendingCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterState('completed')}
+            aria-label="Attività completate"
+            title="Fatti"
+            aria-pressed={filterState === 'completed'}
+            className={`px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 ${
+              filterState === 'completed'
+                ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>Fatti</span>
+            <span className="tabular-nums text-[10px] opacity-80">({completedCount})</span>
+          </button>
         </div>
 
         <button
@@ -150,64 +218,9 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
           onClick={() => setShowAddForm(!showAddForm)}
           aria-label="Nuova attività"
           title="Nuova attività"
-          className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-colors shadow-xs"
+          className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-colors shadow-2xs shrink-0"
         >
           <Plus size={15} aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* Compact Icon + Count Filter Controls */}
-      <div
-        role="group"
-        aria-label="Filtra attività"
-        className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-bold"
-      >
-        <button
-          type="button"
-          onClick={() => setFilterState('all')}
-          aria-label="Tutte le attività"
-          title="Tutte"
-          aria-pressed={filterState === 'all'}
-          className={`py-1.5 rounded-md transition-colors flex items-center justify-center gap-1.5 ${
-            filterState === 'all'
-              ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-              : 'text-slate-700 hover:text-slate-900'
-          }`}
-        >
-          <ListTodo size={14} aria-hidden="true" />
-          <span className="tabular-nums text-[11px]">{totalCount}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFilterState('pending')}
-          aria-label="Attività da fare"
-          title="Da fare"
-          aria-pressed={filterState === 'pending'}
-          className={`py-1.5 rounded-md transition-colors flex items-center justify-center gap-1.5 ${
-            filterState === 'pending'
-              ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-              : 'text-slate-700 hover:text-slate-900'
-          }`}
-        >
-          <Square size={14} aria-hidden="true" />
-          <span className="tabular-nums text-[11px]">{pendingCount}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFilterState('completed')}
-          aria-label="Attività completate"
-          title="Completate"
-          aria-pressed={filterState === 'completed'}
-          className={`py-1.5 rounded-md transition-colors flex items-center justify-center gap-1.5 ${
-            filterState === 'completed'
-              ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-              : 'text-slate-700 hover:text-slate-900'
-          }`}
-        >
-          <CheckSquare size={14} aria-hidden="true" />
-          <span className="tabular-nums text-[11px]">{completedCount}</span>
         </button>
       </div>
 
@@ -280,14 +293,14 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
         </form>
       )}
 
-      {/* Decluttered Todo Items List with Collapsible Details & Click-to-Modify */}
+      {/* Decluttered Todo Items List with Urgency Sorting, Collapsible Details & Click-to-Modify */}
       <div className="space-y-2">
-        {filteredTodos.length === 0 ? (
+        {sortedTodos.length === 0 ? (
           <div className="p-5 text-center text-xs text-slate-600 bg-slate-50 rounded-xl border border-slate-200 font-medium">
             Nessuna attività
           </div>
         ) : (
-          filteredTodos.map((todo) => {
+          sortedTodos.map((todo) => {
             const relTime = todo.dueDate ? formatRelativeAcademicTime(todo.dueDate, refNow) : null;
             const absDate = todo.dueDate ? formatEventDateTimeHeader(todo.dueDate) : '';
             const isExpanded = expandedTodoIds.has(todo.id);
@@ -296,7 +309,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             let cardAccent = urgencyInfo.cardAccent;
             let relPillClass = urgencyInfo.pillClass;
             if (todo.completed) {
-              cardAccent = 'border-slate-200 border-l-4 border-l-emerald-500 bg-slate-50 opacity-75';
+              cardAccent = 'border-slate-200 border-l-4 border-l-emerald-600 bg-slate-50/70 opacity-60';
               relPillClass = 'bg-slate-200 text-slate-800 border-slate-300';
             }
 
@@ -328,7 +341,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div
                         className={`text-sm font-bold leading-snug break-words ${
-                          todo.completed ? 'line-through text-slate-600' : 'text-slate-900'
+                          todo.completed ? 'line-through text-slate-500' : 'text-slate-900'
                         }`}
                       >
                         {todo.text}
@@ -353,19 +366,23 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
                           />
                         </button>
 
-                        {relTime && (
+                        {/* Omit countdown badge on completed tasks; show WCAG AA urgency pill on pending */}
+                        {!todo.completed && relTime && (
                           <span
-                            className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
-                              relTime.urgency === 'critical'
-                                ? 'bg-rose-100 text-rose-900 border-rose-300'
-                                : relTime.urgency === 'warning'
-                                ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                : relTime.urgency === 'past'
-                                ? 'bg-slate-200 text-slate-800 border-slate-300'
-                                : 'bg-blue-50 text-blue-900 border-blue-200'
-                            }`}
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded border ${relPillClass}`}
                           >
                             {relTime.label}
+                          </span>
+                        )}
+
+                        {/* Separate manual priority indicator (independent from time urgency) */}
+                        {!todo.completed && todo.priority === 'alta' && (
+                          <span
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
+                            title="Priorità alta (manuale)"
+                          >
+                            <Flag size={10} className="fill-rose-600 text-rose-600" aria-hidden="true" />
+                            <span>Importante</span>
                           </span>
                         )}
                       </div>

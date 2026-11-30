@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Calendar,
   CheckSquare,
@@ -7,7 +7,8 @@ import {
   Settings,
   Bell,
   ExternalLink,
-  PanelRight
+  PanelRight,
+  MoreVertical
 } from 'lucide-react';
 import { CalendarSourceState } from '../../types';
 
@@ -66,9 +67,9 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
           <span className="font-bold text-slate-900 text-xs tracking-tight">UniHub</span>
         </div>
 
-        {/* Action icons: SCAN + Notifications + Sources */}
+        {/* Action icons: 2-3 visible actions (SCAN + Notifiche + Menu altro) */}
         <div className="flex items-center gap-1.5">
-          {/* Compact Accessible AI Scan Button */}
+          {/* 1. Compact Accessible AI Scan Button */}
           <button
             type="button"
             onClick={onScanRequest}
@@ -81,7 +82,7 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
             <span>{isScanning ? 'SCAN...' : 'SCAN'}</span>
           </button>
 
-          {/* Dedicated Header Icon for Notifications Navigation */}
+          {/* 2. Dedicated Notifications Bell Icon */}
           <button
             type="button"
             onClick={() => setActiveScreen(activeScreen === 'notifications' ? 'calendar' : 'notifications')}
@@ -108,45 +109,67 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
             )}
           </button>
 
-          {/* Sources icon button with status indicator dots */}
-          <button
-            type="button"
-            onClick={onOpenSources}
-            className="flex items-center gap-1 text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-300 px-2 py-1.5 rounded-lg transition-colors"
-            title="Impostazioni sorgenti (Google Calendar, iCal Teams)"
-            aria-label="Impostazioni sorgenti"
-          >
-            <span className="flex items-center gap-0.5" aria-hidden="true">
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  sources.googleConnected ? 'bg-emerald-600' : 'bg-slate-400'
-                }`}
-              />
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  sources.icsFeeds.length > 0 ? 'bg-indigo-600' : 'bg-slate-400'
-                }`}
-              />
-            </span>
-            <Settings size={14} className="text-slate-700" aria-hidden="true" />
-          </button>
-
-          {/* Popout / Switch mode button to the right of Settings */}
-          {onTogglePopout && (
-            <button
-              type="button"
-              onClick={onTogglePopout}
-              className="p-1.5 text-slate-700 hover:text-blue-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors flex items-center justify-center shrink-0"
-              title={isPopup ? 'Passa alla modalità Sidebar (barra laterale)' : 'Passa alla modalità Finestra fluttuante (Popup toolbar)'}
-              aria-label={isPopup ? 'Passa a Sidebar' : 'Passa a Popup fluttuante'}
+          {/* 3. Menu altro: Sorgenti calendario & Cambio vista */}
+          <details className="relative">
+            <summary
+              className="list-none p-1.5 text-slate-700 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors flex items-center justify-center cursor-pointer select-none"
+              title="Menu opzioni"
+              aria-label="Menu opzioni"
             >
-              {isPopup ? (
-                <PanelRight size={14} aria-hidden="true" />
-              ) : (
-                <ExternalLink size={14} aria-hidden="true" />
+              <MoreVertical size={15} aria-hidden="true" />
+            </summary>
+            <div className="absolute right-0 top-full mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 space-y-1 font-medium text-xs">
+              <button
+                type="button"
+                onClick={(e) => {
+                  const details = (e.target as HTMLElement).closest('details');
+                  if (details) details.removeAttribute('open');
+                  onOpenSources();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-slate-800 hover:bg-slate-100 rounded-lg transition-colors text-left"
+                title="Impostazioni sorgenti (Google Calendar, iCal Teams)"
+                aria-label="Impostazioni sorgenti"
+              >
+                <div className="flex items-center gap-2">
+                  <Settings size={14} className="text-slate-600 shrink-0" aria-hidden="true" />
+                  <span>Sorgenti calendario</span>
+                </div>
+                <span className="flex items-center gap-1" aria-hidden="true">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      sources.googleConnected ? 'bg-emerald-600' : 'bg-slate-300'
+                    }`}
+                  />
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      sources.icsFeeds.length > 0 ? 'bg-indigo-600' : 'bg-slate-300'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {onTogglePopout && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    const details = (e.target as HTMLElement).closest('details');
+                    if (details) details.removeAttribute('open');
+                    onTogglePopout();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-800 hover:bg-slate-100 rounded-lg transition-colors text-left"
+                  title={isPopup ? 'Passa alla modalità Sidebar (barra laterale)' : 'Passa alla modalità Finestra fluttuante (Popup toolbar)'}
+                  aria-label={isPopup ? 'Passa a Sidebar' : 'Passa a Popup fluttuante'}
+                >
+                  {isPopup ? (
+                    <PanelRight size={14} className="text-slate-600 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ExternalLink size={14} className="text-slate-600 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{isPopup ? 'Passa a Sidebar' : 'Passa a Popup fluttuante'}</span>
+                </button>
               )}
-            </button>
-          )}
+            </div>
+          </details>
         </div>
       </div>
 
@@ -219,11 +242,6 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
           }`}
         >
           <ClipboardList size={15} aria-hidden="true" />
-          {snippetsCount > 0 && (
-            <span className="min-w-3.5 h-3.5 px-1 rounded-full bg-slate-200 text-slate-900 border border-slate-300 text-[9px] flex items-center justify-center font-bold tabular-nums">
-              {snippetsCount}
-            </span>
-          )}
         </button>
       </div>
     </div>

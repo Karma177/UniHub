@@ -28,7 +28,7 @@ export interface UnifiedCalendarViewProps {
   defaultDisplayMode?: 'calendar' | 'list';
 }
 
-function formatDateForInput(iso?: string): string {
+function formatDateForInput(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
@@ -38,7 +38,7 @@ function formatDateForInput(iso?: string): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function formatTimeForInput(iso?: string): string {
+function formatTimeForInput(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
@@ -47,7 +47,7 @@ function formatTimeForInput(iso?: string): string {
   return `${hh}:${min}`;
 }
 
-function formatDateTimeLocalForInput(iso?: string): string {
+function formatDateTimeLocalForInput(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
@@ -203,7 +203,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   };
 
   // Sort chronologically
-  const sortedEvents = [...events].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  const sortedEvents = [...events].sort((a, b) => (new Date(a.start || 0).getTime()) - (new Date(b.start || 0).getTime()));
 
   // Active window mode depending on effective display mode (list vs calendar)
   const activeWindowMode: CalendarViewMode =
@@ -351,6 +351,10 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
   if (effectiveDisplayMode !== 'list') {
     for (const evt of filteredEvents) {
+      if (!evt.start) {
+        allDayEvents.push(evt);
+        continue;
+      }
       const startD = new Date(evt.start);
       if (isNaN(startD.getTime())) {
         allDayEvents.push(evt);
@@ -365,9 +369,9 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
       const startM = startD.getMinutes();
       const startMin = startH * 60 + startM;
 
-      const endD = new Date(evt.end);
+      const endD = evt.end ? new Date(evt.end) : null;
       let rawEndMin = startMin + 45;
-      if (!isNaN(endD.getTime())) {
+      if (endD && !isNaN(endD.getTime())) {
         if (isSameDay(startD, endD)) {
           rawEndMin = endD.getHours() * 60 + endD.getMinutes();
         } else {
@@ -436,7 +440,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     effectiveDisplayMode === 'list'
       ? [
           ...filteredEvents.map((event): ListFeedItem => {
-            const ms = new Date(event.start).getTime();
+            const ms = event.start ? new Date(event.start).getTime() : Number.MAX_SAFE_INTEGER;
             return { kind: 'event', sortMs: isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms, event };
           }),
           ...filteredTodos.map((todo): ListFeedItem => {

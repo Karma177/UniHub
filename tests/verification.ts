@@ -601,10 +601,44 @@ console.log('Test 5: React Component Rendering and DOM Inspection');
       referenceDate: aiRefNow
     })
   ).replace(/<!--[\s\S]*?-->/g, '');
-  assert.ok(aiMultiHtml.includes('2+ eventi trovati'), 'AiScanReviewModal must show concise banner when 2+ events exist');
+  assert.ok(aiMultiHtml.includes('2 eventi trovati'), 'AiScanReviewModal must show exact count banner (never 9+)');
   assert.ok(aiMultiHtml.includes('title="Rilevato con Gemini AI"'), 'AiScanReviewModal must show AI tag when engineUsed is gemini');
   assert.ok(aiMultiHtml.includes('Importa questo evento'), 'AiScanReviewModal must render individual import button in multi mode');
-  console.log('  ✓ 5f: AiScanReviewModal rendered successfully with Nuovo Evento header, countdown, collapsed Dettagli, and individual import.');
+
+  // 5g: Null-date, duplicate detection, and past section test
+  const eventWithoutDate = {
+    title: 'Ricevimento senza data',
+    course: 'Basi di Dati',
+    start: null,
+    end: null,
+    category: 'ricevimento' as const
+  };
+  const pastEvent = {
+    title: 'Lezione passata',
+    course: 'Analisi',
+    start: new Date(2026, 9, 10, 10, 0).toISOString(),
+    end: new Date(2026, 9, 10, 12, 0).toISOString(),
+    category: 'lezione' as const
+  };
+
+  const aiNullHtml = ReactDOMServer.renderToString(
+    React.createElement(AiScanReviewModal, {
+      events: [eventWithoutDate, pastEvent],
+      summary: '2 eventi trovati',
+      engineUsed: 'heuristic_parser',
+      existingEvents: [{ id: '1', title: 'Ricevimento senza data', category: 'ricevimento', source: 'unihub' as const }],
+      onConfirmEvents: () => {},
+      onClose: () => {},
+      isGoogleConnected: false,
+      referenceDate: aiRefNow
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+
+  assert.ok(aiNullHtml.includes('Aggiungi data'), 'AiScanReviewModal must render "Aggiungi data" placeholder for events without date');
+  assert.ok(!aiNullHtml.includes('Scaduto da 2233 gg') && !aiNullHtml.includes('Scaduto da 333 gg'), 'AiScanReviewModal must NOT show fake expired countdown for null dates');
+  assert.ok(aiNullHtml.includes('Già nel calendario'), 'AiScanReviewModal must detect and label duplicate calendar events');
+  assert.ok(aiNullHtml.includes('Eventi passati'), 'AiScanReviewModal must group past events into collapsible section');
+  console.log('  ✓ 5f: AiScanReviewModal rendered successfully with exact count, null-date placeholders, duplicate detection, and past section.');
 
   console.log('  ✓ Test 5 passed.');
 }

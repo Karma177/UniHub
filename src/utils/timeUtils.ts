@@ -5,10 +5,10 @@ import { CalendarViewMode } from '../types';
  * Displays explicit human-readable time distance instead of confusing dates.
  */
 export function formatRelativeAcademicTime(
-  isoDateStr?: string,
+  isoDateStr?: string | null,
   now: Date = new Date()
 ): { label: string; urgency: 'critical' | 'warning' | 'normal' | 'past' } {
-  if (!isoDateStr) return { label: 'Nessuna scadenza', urgency: 'normal' };
+  if (!isoDateStr || isoDateStr === 'null') return { label: 'Nessuna scadenza', urgency: 'normal' };
 
   const target = new Date(isoDateStr).getTime();
   if (isNaN(target)) return { label: 'Data non valida', urgency: 'normal' };
@@ -60,7 +60,8 @@ export function formatRelativeAcademicTime(
   return { label: `Tra ${calendarDiffDays} giorni`, urgency: 'normal' };
 }
 
-export function formatTimeRange(startIso: string, endIso?: string): string {
+export function formatTimeRange(startIso?: string | null, endIso?: string | null): string {
+  if (!startIso) return '';
   const dStart = new Date(startIso);
   if (isNaN(dStart.getTime())) return '';
   const startStr = dStart.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
@@ -73,7 +74,8 @@ export function formatTimeRange(startIso: string, endIso?: string): string {
   return `${startStr} - ${endStr}`;
 }
 
-export function formatEventDateTimeHeader(startIso: string, endIso?: string): string {
+export function formatEventDateTimeHeader(startIso?: string | null, endIso?: string | null): string {
+  if (!startIso) return '';
   const dStart = new Date(startIso);
   if (isNaN(dStart.getTime())) return '';
 
@@ -116,7 +118,7 @@ export function formatBadgeDate(isoDateStr: string): { day: string; month: strin
  * - '3days': 3 calendar days [today (Day 0) .. today + 2 days (Day 2)]
  * - 'list': all upcoming/future items from today 00:00:00.000 onward
  */
-export function isWithinCalendarViewWindow(dateIso?: string, viewMode: CalendarViewMode = '1day', now: Date = new Date()): boolean {
+export function isWithinCalendarViewWindow(dateIso?: string | null, viewMode: CalendarViewMode = '1day', now: Date = new Date()): boolean {
   if (!dateIso) return true;
   const target = new Date(dateIso).getTime();
   if (isNaN(target)) return true;

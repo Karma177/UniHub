@@ -49,7 +49,8 @@ export const ExtensionApp: React.FC = () => {
   // Scanner state
   const [isScanning, setIsScanning] = useState(false);
   const [scanResult, setScanResult] = useState<AiScanResult | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void } } | null>(null);
+  const scanAbortControllerRef = useRef<AbortController | null>(null);
 
   // Initial load from storage
   useEffect(() => {
@@ -211,16 +212,24 @@ export const ExtensionApp: React.FC = () => {
     };
   }, [sources.googleConnected, sources.googleAccessToken, sources.icsFeeds.length]);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
+  const showToast = (msg: string, action?: { label: string; onClick: () => void }) => {
+    setToast({ message: msg, action });
     setTimeout(() => {
-      setToastMessage(prev => (prev === msg ? null : prev));
-    }, 2800);
+      setToast(prev => (prev?.message === msg ? null : prev));
+    }, action ? 5000 : 2800);
+  };
+
+  const handleCancelScan = () => {
+    if (scanAbortControllerRef.current) {
+      scanAbortControllerRef.current.abort();
+    }
+    setIsScanning(false);
   };
 
   // Scan current browser tab via content script or scripting API
   const handleScanRequest = async () => {
     setIsScanning(true);
+    scanAbortControllerRef.current = new AbortController();
     let pageText = '';
     let pageTitle = 'Pagina Web';
     let pageUrl = '';
@@ -275,6 +284,7 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
       const res = await fetch('http://localhost:3001/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: scanAbortControllerRef.current?.signal,
         body: JSON.stringify({
           text: pageText,
           pageTitle,
@@ -485,6 +495,7 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
           setSources={setSources}
           isScanning={isScanning}
           onScanRequest={handleScanRequest}
+          onScanCancel={handleCancelScan}
           scanResult={scanResult}
           setScanResult={setScanResult}
           geminiApiKey={geminiApiKey}
@@ -495,17 +506,31 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
         />
       </div>
 
-      {/* Toast Notification */}
-      {toastMessage && (
+      {/* Toast Notification with Undo */}
+      {toast && (
         <div className="fixed bottom-4 left-4 right-4 z-50 bg-slate-900/95 text-white px-3.5 py-2.5 rounded-xl shadow-lg border border-slate-700 text-xs font-semibold flex items-center justify-between animate-in fade-in slide-in-from-bottom-2 duration-150">
-          <span>{toastMessage}</span>
-          <button
-            type="button"
-            onClick={() => setToastMessage(null)}
-            className="text-slate-400 hover:text-white text-xs ml-2"
-          >
-            Chiudi
-          </button>
+          <span>{toast.message}</span>
+          <div className="flex items-center gap-2 shrink-0 ml-2">
+            {toast.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.action?.onClick();
+                  setToast(null);
+                }}
+                className="text-blue-300 hover:text-blue-100 underline text-xs font-bold cursor-pointer"
+              >
+                {toast.action.label}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="text-slate-400 hover:text-white text-xs cursor-pointer"
+            >
+              Chiudi
+            </button>
+          </div>
         </div>
       )}
     </div>

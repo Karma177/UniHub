@@ -44,18 +44,27 @@ Analizza il seguente testo estratto da una pagina universitaria ("${pageTitle}",
 ${text}
 ---
 
+REGOLA FONDAMENTALE E RIGOROSA SUI CAMPI:
+- Un campo non trovato o non esplicitamente presente nella pagina DEVE rimanere NULL. MAI inventare o dedurre valori né usare date/orari di default (come 2026-01-01, 1970-01-01, o 12:00 AM).
+- "start": Data e ora inizio in formato ISO 8601 (es. "2026-12-15T14:00:00Z"). Se nel testo NON c'è una data esplicita, DEVE essere null. Se c'è solo la data senza orario, usa "YYYY-MM-DDT09:00:00Z" oppure imposta null per l'ora.
+- "end": Data e ora fine ISO 8601 o null se assente.
+- "course": Nome del corso universitario se presente nel testo, altrimenti null.
+- "location": Aula o link/piattaforma se presente, altrimenti null.
+- "category": "prova_itinere" | "esame" | "lezione" | "scadenza_admin" | "ricevimento" | "altro".
+- Se il testo segnala "lezione sospesa/annullata", classificalo come avviso in "altro". Se indica scadenze di compiti ("consegna entro il..."), imposta "scadenza_admin".
+
 Restituisci un JSON rigorosamente formattato secondo questo schema:
 {
-  "summary": "Un riassunto in italiano, il più corto possibile. Massimo 15 parole",
+  "summary": "Breve riassunto in italiano (massimo 12 parole)",
   "events": [
     {
-      "title": "Titolo chiaro e sintetico dell'evento (es. Seconda Prova in Itinere)",
-      "course": "Nome del corso universitario (es. Basi di Dati)",
-      "start": "Data e ora inizio in formato ISO 8601 (es. 2026-12-15T14:00:00Z)",
-      "end": "Data e ora fine in formato ISO 8601 (es. 2026-12-15T16:30:00Z)",
-      "location": "Aula o piattaforma (es. Aula C2 Polo Fibonacci o Microsoft Teams)",
+      "title": "Titolo chiaro e sintetico dell'evento",
+      "course": "Nome del corso o null",
+      "start": "ISO 8601 o null",
+      "end": "ISO 8601 o null",
+      "location": "Aula o piattaforma o null",
       "category": "prova_itinere" | "esame" | "lezione" | "scadenza_admin" | "ricevimento" | "altro",
-      "description": "Dettagli essenziali (max 2 frasi)"
+      "description": "Dettagli essenziali o null"
     }
   ]
 }
@@ -87,9 +96,10 @@ Se non trovi eventi specifici, restituisci "events": []. Rispondi SOLO con il JS
 
           console.log(`[Gemini Scanner] ✅ Risposta ricevuta con successo da "${model}"! Eventi estratti: ${parsed.events?.length || 0}`);
 
+          const cleanedEvents = cleanScannedEvents(parsed.events || [], text);
           return {
-            detectedEvents: parsed.events || [],
-            summary: parsed.summary || 'Eventi universitari rilevati con successo via Gemini AI',
+            detectedEvents: cleanedEvents,
+            summary: parsed.summary || `${cleanedEvents.length} eventi universitari rilevati con successo`,
             confidence: 0.95,
             engineUsed: 'gemini'
           };
@@ -110,9 +120,63 @@ Se non trovi eventi specifici, restituisci "events": []. Rispondi SOLO con il JS
   return parseWithHeuristics(text, pageTitle);
 }
 
+function cleanScannedEvents(events: any[], rawText: string): AiScanResult['detectedEvents'] {
+  if (!Array.isArray(events)) return [];
+
+  const textLower = (rawText || '').toLowerCase();
+  const mentionsJanFirst = textLower.includes('1 gennaio') || textLower.includes('01/01') || textLower.includes('1/1') || textLower.includes('capodanno');
+
+  return events.map(evt => {
+    let start = evt.start;
+    let end = evt.end;
+
+    // Check if start is null, undefined, or string literal "null"
+    if (!start || start === 'null' || typeof start !== 'string' || start.trim() === '') {
+      start = null;
+    } else {
+      const parsed = new Date(start);
+      if (isNaN(parsed.getTime())) {
+        start = null;
+      } else {
+        const iso = parsed.toISOString();
+        // Flag typical LLM hallucination default dates (e.g. 1970-01-01 or 2026-01-01) when text does NOT mention Jan 1
+        if ((iso.startsWith('1970-01-01') || iso.startsWith('2026-01-01')) && !mentionsJanFirst) {
+          start = null;
+        }
+      }
+    }
+
+    if (!end || end === 'null' || typeof end !== 'string' || end.trim() === '' || !start) {
+      end = null;
+    } else {
+      const parsed = new Date(end);
+      if (isNaN(parsed.getTime())) {
+        end = null;
+      }
+    }
+
+    const course = (evt.course && evt.course !== 'null' && typeof evt.course === 'string' && evt.course.trim().length > 0)
+      ? evt.course.trim()
+      : undefined;
+
+    const location = (evt.location && evt.location !== 'null' && typeof evt.location === 'string' && evt.location.trim().length > 0)
+      ? evt.location.trim()
+      : undefined;
+
+    return {
+      title: evt.title || 'Evento Rilevato',
+      course,
+      start,
+      end,
+      location,
+      category: evt.category || 'altro',
+      description: evt.description || undefined
+    };
+  });
+}
+
 function parseWithHeuristics(text: string, pageTitle: string): AiScanResult {
   const detectedEvents: AiScanResult['detectedEvents'] = [];
-  const normalized = text.toLowerCase();
 
   // Common patterns in Italian academia
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -148,17 +212,18 @@ function parseWithHeuristics(text: string, pageTitle: string): AiScanResult {
   else if (/fisica/i.test(text)) course = 'Fisica Generale';
   else if (pageTitle && !pageTitle.toLowerCase().includes('moodle') && !pageTitle.toLowerCase().includes('teams')) {
     course = pageTitle;
-  } else {
-    course = 'Ingegneria Informatica';
   }
 
-  // Construct dates
-  const now = new Date();
-  let eventYear = now.getFullYear();
-  let eventMonth = now.getMonth();
-  let eventDay = now.getDate() + 3;
+  // Construct dates - If NO date is present in text, leave as null!
+  let startDateIso: string | null = null;
+  let endDateIso: string | null = null;
 
   if (dateMatch) {
+    const now = new Date();
+    let eventYear = now.getFullYear();
+    let eventMonth = now.getMonth();
+    let eventDay = now.getDate();
+
     if (dateMatch[2] && italianMonths[dateMatch[2].toLowerCase()] !== undefined) {
       eventDay = parseInt(dateMatch[1], 10);
       eventMonth = italianMonths[dateMatch[2].toLowerCase()];
@@ -168,48 +233,45 @@ function parseWithHeuristics(text: string, pageTitle: string): AiScanResult {
       eventMonth = parseInt(dateMatch[2], 10) - 1;
       eventYear = parseInt(dateMatch[3], 10);
     }
-  }
 
-  let startHour = 14;
-  let startMin = 0;
-  let endHour = 16;
-  let endMin = 30;
-
-  if (timeMatch) {
-    startHour = parseInt(timeMatch[1], 10);
-    startMin = parseInt(timeMatch[2], 10);
-    if (timeMatch[3] && timeMatch[4]) {
-      endHour = parseInt(timeMatch[3], 10);
-      endMin = parseInt(timeMatch[4], 10);
+    if (timeMatch) {
+      const startHour = parseInt(timeMatch[1], 10);
+      const startMin = parseInt(timeMatch[2], 10);
+      let endHour = (startHour + 2) % 24;
+      let endMin = startMin;
+      if (timeMatch[3] && timeMatch[4]) {
+        endHour = parseInt(timeMatch[3], 10);
+        endMin = parseInt(timeMatch[4], 10);
+      }
+      startDateIso = new Date(Date.UTC(eventYear, eventMonth, eventDay, startHour, startMin)).toISOString();
+      endDateIso = new Date(Date.UTC(eventYear, eventMonth, eventDay, endHour, endMin)).toISOString();
     } else {
-      endHour = (startHour + 2) % 24;
-      endMin = startMin;
+      // Whole day or event with date only
+      startDateIso = new Date(Date.UTC(eventYear, eventMonth, eventDay, 9, 0)).toISOString();
+      endDateIso = null;
     }
   }
 
-  const startDate = new Date(Date.UTC(eventYear, eventMonth, eventDay, startHour, startMin));
-  const endDate = new Date(Date.UTC(eventYear, eventMonth, eventDay, endHour, endMin));
-
   let title = 'Evento Rilevato';
-  if (category === 'prova_itinere') title = `Prova in Itinere — ${course}`;
-  else if (category === 'esame') title = `Appello Esame — ${course}`;
-  else if (category === 'scadenza_admin') title = `Scadenza Consegna / Pratica — ${course}`;
-  else if (category === 'ricevimento') title = `Ricevimento Docente — ${course}`;
-  else title = lines[0] ? lines[0].slice(0, 50) : `Evento Accademico — ${course}`;
+  if (category === 'prova_itinere') title = course ? `Prova in Itinere — ${course}` : 'Prova in Itinere';
+  else if (category === 'esame') title = course ? `Appello Esame — ${course}` : 'Appello Esame';
+  else if (category === 'scadenza_admin') title = course ? `Scadenza — ${course}` : 'Scadenza Accademica';
+  else if (category === 'ricevimento') title = course ? `Ricevimento Docente — ${course}` : 'Ricevimento Docente';
+  else title = lines[0] ? lines[0].slice(0, 50) : (course ? `Evento — ${course}` : 'Evento Accademico');
 
   detectedEvents.push({
     title,
-    course,
-    start: startDate.toISOString(),
-    end: endDate.toISOString(),
-    location: locationMatch ? locationMatch[0] : 'Polo Universitario',
+    course: course || undefined,
+    start: startDateIso,
+    end: endDateIso,
+    location: locationMatch ? locationMatch[0] : undefined,
     category,
-    description: lines.slice(0, 3).join(' ') || 'Rilevato automaticamente dalla pagina corrente'
+    description: lines.slice(0, 3).join(' ') || undefined
   });
 
   return {
     detectedEvents,
-    summary: `Estratta con successo 1 scadenza accademica per "${course}".`,
+    summary: course ? `Estratta con successo 1 scadenza accademica per "${course}".` : 'Estratto 1 evento accademico.',
     confidence: 0.88,
     engineUsed: 'heuristic_parser'
   };

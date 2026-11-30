@@ -29,11 +29,12 @@ interface UniHubExtensionPanelProps {
   setSources: React.Dispatch<React.SetStateAction<CalendarSourceState>>;
   isScanning: boolean;
   onScanRequest: () => void;
+  onScanCancel?: () => void;
   scanResult: AiScanResult | null;
   setScanResult: (result: AiScanResult | null) => void;
   geminiApiKey: string;
   setGeminiApiKey: (key: string) => void;
-  onToastMessage: (msg: string) => void;
+  onToastMessage: (msg: string, action?: { label: string; onClick: () => void }) => void;
   onClosePanel?: () => void;
   onTogglePopout?: () => void;
   isPopup?: boolean;
@@ -52,6 +53,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   setSources,
   isScanning,
   onScanRequest,
+  onScanCancel,
   scanResult,
   setScanResult,
   geminiApiKey,
@@ -236,13 +238,17 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           onToastMessage(`Aggiunti ${createdList.length} eventi al calendario UniHub.`);
         }
       }
-    } else {
-      onToastMessage(
-        createdList.length === 1
-          ? `Aggiunto "${createdList[0].title}" al calendario UniHub!`
-          : `Aggiunti ${createdList.length} eventi al calendario UniHub!`
-      );
     }
+
+    const handleUndo = () => {
+      const addedIds = new Set(createdList.map(e => e.id));
+      setEvents(prev => prev.filter(e => !addedIds.has(e.id)));
+      onToastMessage('Aggiunta annullata');
+    };
+
+    const count = createdList.length;
+    const msg = count === 1 ? `1 evento aggiunto` : `${count} eventi aggiunti`;
+    onToastMessage(msg, { label: 'Annulla', onClick: handleUndo });
 
     setScanResult(null);
     setActiveScreen('calendar');
@@ -377,12 +383,37 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         />
       )}
 
+      {/* Scanning Page Loading Overlay */}
+      {isScanning && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-xs w-full p-5 border border-slate-200 text-center space-y-3 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex justify-center">
+              <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            </div>
+            <div>
+              <h4 className="font-bold text-sm text-slate-900">Sto leggendo la pagina…</h4>
+              <p className="text-xs text-slate-500 mt-1">L'AI sta cercando date, appelli e prove nel testo.</p>
+            </div>
+            {onScanCancel && (
+              <button
+                type="button"
+                onClick={onScanCancel}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Annulla
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* AI Scan Review Modal */}
       {scanResult && (
         <AiScanReviewModal
           events={scanResult.detectedEvents}
           summary={scanResult.summary}
           engineUsed={scanResult.engineUsed}
+          existingEvents={events}
           isGoogleConnected={sources.googleConnected}
           onConfirmEvents={handleConfirmAiEvents}
           onImportSingleEvent={handleImportSingleAiEvent}

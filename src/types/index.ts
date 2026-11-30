@@ -6,8 +6,8 @@ export interface CalendarEvent {
   id: string;
   title: string;
   course?: string;
-  start: string; // ISO string
-  end: string;   // ISO string
+  start?: string | null; // ISO string or null if date is not specified
+  end?: string | null;   // ISO string or null
   location?: string;
   category: EventCategory;
   source: EventSource;

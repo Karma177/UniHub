@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarSourceState, CalendarEvent } from '../../types';
 import { connectGoogleCalendar, fetchGoogleCalendarEvents, getExtensionOAuthRedirectUri } from '../../utils/googleCalendar';
+import { linkGoogleAccount, updateLayoutModePreference } from '../../utils/apiClient';
 import {
   X,
   Calendar,
@@ -63,6 +64,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
 
   const handleSetLaunchMode = async (mode: 'sidebar' | 'popup') => {
     setExtensionLaunchMode(mode);
+    updateLayoutModePreference(mode === 'popup' ? 'floating' : 'sidebar').catch(() => {});
     try {
       localStorage.setItem('unihub_launch_mode', mode);
       const extAPI = typeof browser !== 'undefined' ? browser : (typeof chrome !== 'undefined' ? chrome : null);
@@ -106,6 +108,9 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
         googleAccountEmail: auth.email,
         googleAccessToken: auth.accessToken
       }));
+
+      // Collega l'account Google all'utente UniHub attualmente loggato per unificare il login
+      linkGoogleAccount({ accessToken: auth.accessToken, email: auth.email }).catch(() => {});
 
       // Immediately fetch events from Google Calendar
       try {

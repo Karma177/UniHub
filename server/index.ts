@@ -151,11 +151,13 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
       let user = db.getUserByGoogleSub(googleProfile.googleSub);
 
       if (!user && googleProfile.email) {
-        user = db.getUserByEmail(googleProfile.email);
-        if (user && !user.google_sub) {
-          // Collega google_sub all'utente esistente
-          db.db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').run(googleProfile.googleSub, user.id);
-          user = db.getUserById(user.id);
+        // Cerca sia per email account che per email Google Calendar già sincronizzata dall'utente
+        user = db.getUserByLinkedGoogleEmail(googleProfile.email);
+        if (user) {
+          user = db.linkGoogleAccountToUser(user.id, {
+            googleSub: googleProfile.googleSub,
+            email: googleProfile.email
+          });
         }
       }
 
@@ -198,6 +200,7 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
           id: user!.id,
           username: user!.username,
           email: user!.email,
+          googleLinked: Boolean(user!.google_sub),
           createdAt: user!.created_at
         },
         preferences: prefs,
@@ -206,6 +209,51 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
     } catch (err: any) {
       console.error('Errore login Google:', err);
       res.status(500).json({ error: 'Errore interno durante il login Google', message: err.message });
+    }
+  });
+
+  // 3b. Collega un account Google all'utente attualmente loggato (es. dopo sincronizzazione Google Calendar)
+  app.post('/api/auth/link-google', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { accessToken, credential, email, mockProfile } = req.body;
+      const googleProfile = await resolveGoogleProfile({
+        accessToken,
+        credential,
+        mockProfile: mockProfile || (email ? { sub: '', email } : undefined)
+      });
+
+      const resolvedEmail = googleProfile?.email || (typeof email === 'string' ? email.trim().toLowerCase() : null);
+      const resolvedSub = googleProfile?.googleSub || null;
+
+      if (!resolvedEmail && !resolvedSub) {
+        return res.status(400).json({ error: 'Dati Google mancanti per il collegamento' });
+      }
+
+      const updatedUser = db.linkGoogleAccountToUser(req.user!.id, {
+        googleSub: resolvedSub,
+        email: resolvedEmail
+      });
+
+      const authTokens = db.upsertAuthTokens(req.user!.id, {
+        google_connected: 1,
+        google_account_email: resolvedEmail || undefined,
+        google_access_token: accessToken || undefined
+      });
+
+      res.json({
+        success: true,
+        user: updatedUser ? {
+          id: updatedUser.id,
+          username: updatedUser.username,
+          email: updatedUser.email,
+          googleLinked: Boolean(updatedUser.google_sub || authTokens.google_connected),
+          createdAt: updatedUser.created_at
+        } : undefined,
+        authTokens
+      });
+    } catch (err: any) {
+      console.error('Errore collegamento Google:', err);
+      res.status(500).json({ error: 'Errore durante il collegamento account Google', message: err.message });
     }
   });
 
@@ -219,6 +267,7 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
         id: user.id,
         username: user.username,
         email: user.email,
+        googleLinked: Boolean(user.google_sub || authTokens?.google_connected),
         createdAt: user.created_at
       },
       preferences: prefs,
@@ -253,6 +302,11 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
   app.post('/api/sync', requireAuth, (req: AuthenticatedRequest, res) => {
     try {
       const { preferences, authTokens, events, todos, snippets } = req.body;
+      if (authTokens?.google_connected && authTokens?.google_account_email) {
+        db.linkGoogleAccountToUser(req.user!.id, {
+          email: String(authTokens.google_account_email)
+        });
+      }
       const updatedSyncData = db.syncUserData(req.user!.id, {
         preferences,
         authTokens,

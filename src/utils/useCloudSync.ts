@@ -7,6 +7,8 @@ import {
 } from '../types';
 import { getAuthToken, fetchRemoteSync, pushRemoteSync } from './apiClient';
 
+export const CLOUD_SYNC_INTERVAL_MS = 5 * 60 * 1000; // 5 minuti
+
 interface UseAutoCloudSyncParams {
   isLocalReady: boolean;
   events: CalendarEvent[];
@@ -46,7 +48,8 @@ function buildSyncSignature(
 /**
  * Sincronizza automaticamente i dati utente con il database remoto quando è attiva una sessione:
  * 1. All'avvio (dopo il caricamento dello storage locale), ripristina gli eventuali dati dal DB.
- * 2. Ad ogni aggiunta, modifica o eliminazione effettuata da loggato, invia lo snapshot aggiornato al DB.
+ * 2. Ad ogni aggiunta, modifica o eliminazione effettuata da loggato, salva lo snapshot aggiornato nel DB.
+ * 3. Ogni 5 minuti esegue una sincronizzazione periodica (cron) con il DB per mantenere allineati tutti i dispositivi.
  */
 export function useAutoCloudSync({
   isLocalReady,
@@ -66,59 +69,66 @@ export function useAutoCloudSync({
   const latestStateRef = useRef({ events, todos, snippets, sources, geminiApiKey });
   latestStateRef.current = { events, todos, snippets, sources, geminiApiKey };
 
-  // 1. Auto-ripristino all'avvio se autenticato
+  const applyRemoteSnapshot = (remote: any, active: boolean) => {
+    if (!remote || !active) return;
+    const cur = latestStateRef.current;
+    let nextEvents = cur.events;
+    let nextTodos = cur.todos;
+    let nextSnippets = cur.snippets;
+    let nextKey = cur.geminiApiKey;
+    let nextSources = cur.sources;
+
+    if (Array.isArray(remote.events) && (remote.events.length > 0 || remote.syncedAt)) {
+      if (remote.events.length > 0 || initialRemoteDoneRef.current) {
+        nextEvents = remote.events;
+        setEvents(remote.events);
+      }
+    }
+    if (Array.isArray(remote.todos) && (remote.todos.length > 0 || initialRemoteDoneRef.current)) {
+      nextTodos = remote.todos;
+      setTodos(remote.todos);
+    }
+    if (Array.isArray(remote.snippets) && (remote.snippets.length > 0 || initialRemoteDoneRef.current)) {
+      nextSnippets = remote.snippets;
+      setSnippets(remote.snippets);
+    }
+    if (remote.preferences?.gemini_api_key) {
+      nextKey = remote.preferences.gemini_api_key;
+      setGeminiApiKey(remote.preferences.gemini_api_key);
+    }
+    if (remote.authTokens) {
+      nextSources = {
+        ...cur.sources,
+        googleConnected: Boolean(remote.authTokens.google_connected),
+        googleAccountEmail: remote.authTokens.google_account_email || undefined,
+        googleAccessToken: remote.authTokens.google_access_token || undefined,
+        unipiAgendaMockConnected: Boolean(remote.authTokens.unipi_agenda_connected),
+        icsFeeds: Array.isArray(remote.authTokens.ics_feeds) ? remote.authTokens.ics_feeds : cur.sources.icsFeeds
+      };
+      setSources(nextSources);
+    }
+
+    lastSyncedSignatureRef.current = buildSyncSignature(
+      nextEvents,
+      nextTodos,
+      nextSnippets,
+      nextSources,
+      nextKey
+    );
+  };
+
+  // 1. Auto-ripristino all'avvio + cron periodico ogni 5 minuti
   useEffect(() => {
     if (!isLocalReady) return;
     let active = true;
 
-    (async () => {
+    const runInitialPull = async () => {
       try {
         const token = await getAuthToken();
         if (token) {
           const remote = await fetchRemoteSync();
           if (remote && active) {
-            const cur = latestStateRef.current;
-            let nextEvents = cur.events;
-            let nextTodos = cur.todos;
-            let nextSnippets = cur.snippets;
-            let nextKey = cur.geminiApiKey;
-            let nextSources = cur.sources;
-
-            if (Array.isArray(remote.events) && remote.events.length > 0) {
-              nextEvents = remote.events;
-              setEvents(remote.events);
-            }
-            if (Array.isArray(remote.todos) && remote.todos.length > 0) {
-              nextTodos = remote.todos;
-              setTodos(remote.todos);
-            }
-            if (Array.isArray(remote.snippets) && remote.snippets.length > 0) {
-              nextSnippets = remote.snippets;
-              setSnippets(remote.snippets);
-            }
-            if (remote.preferences?.gemini_api_key) {
-              nextKey = remote.preferences.gemini_api_key;
-              setGeminiApiKey(remote.preferences.gemini_api_key);
-            }
-            if (remote.authTokens) {
-              nextSources = {
-                ...cur.sources,
-                googleConnected: Boolean(remote.authTokens.google_connected),
-                googleAccountEmail: remote.authTokens.google_account_email || undefined,
-                googleAccessToken: remote.authTokens.google_access_token || undefined,
-                unipiAgendaMockConnected: Boolean(remote.authTokens.unipi_agenda_connected),
-                icsFeeds: Array.isArray(remote.authTokens.ics_feeds) ? remote.authTokens.ics_feeds : cur.sources.icsFeeds
-              };
-              setSources(nextSources);
-            }
-
-            lastSyncedSignatureRef.current = buildSyncSignature(
-              nextEvents,
-              nextTodos,
-              nextSnippets,
-              nextSources,
-              nextKey
-            );
+            applyRemoteSnapshot(remote, active);
           }
         }
       } catch (err) {
@@ -128,10 +138,49 @@ export function useAutoCloudSync({
           initialRemoteDoneRef.current = true;
         }
       }
-    })();
+    };
+
+    const runPeriodicSync = async () => {
+      try {
+        const token = await getAuthToken();
+        if (!token || !active) return;
+
+        const cur = latestStateRef.current;
+        const currentSignature = buildSyncSignature(
+          cur.events,
+          cur.todos,
+          cur.snippets,
+          cur.sources,
+          cur.geminiApiKey
+        );
+
+        // Se ci sono modifiche locali non ancora inviate, salva prima nel DB; altrimenti aggiorna dal DB
+        if (lastSyncedSignatureRef.current !== null && lastSyncedSignatureRef.current !== currentSignature) {
+          await pushRemoteSync({
+            preferences: { gemini_api_key: cur.geminiApiKey || null },
+            authTokens: cur.sources,
+            events: cur.events,
+            todos: cur.todos,
+            snippets: cur.snippets
+          });
+          lastSyncedSignatureRef.current = currentSignature;
+        } else {
+          const remote = await fetchRemoteSync();
+          if (remote && active) {
+            applyRemoteSnapshot(remote, active);
+          }
+        }
+      } catch (err) {
+        console.warn('[UniHub Cloud Sync] Sincronizzazione periodica (5 min) non riuscita:', err);
+      }
+    };
+
+    runInitialPull();
+    const cronId = window.setInterval(runPeriodicSync, CLOUD_SYNC_INTERVAL_MS);
 
     return () => {
       active = false;
+      window.clearInterval(cronId);
     };
   }, [isLocalReady]);
 

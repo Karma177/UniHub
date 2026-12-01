@@ -108,6 +108,31 @@ export async function loginWithGoogle(payload: { credential?: string; accessToke
   return data;
 }
 
+export async function linkGoogleAccount(payload: { accessToken?: string; email?: string }): Promise<any | null> {
+  const token = await getAuthToken();
+  if (!token) return null;
+
+  const baseUrl = getApiBaseUrl();
+  try {
+    const res = await fetch(`${baseUrl}/auth/link-google`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return null;
+    const data = await parseJsonResponse(res, 'Errore collegamento Google');
+    if (data.user) {
+      await setStoredUser(data.user);
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 export async function getProfile(): Promise<any | null> {
   const token = await getAuthToken();
   if (!token) return null;

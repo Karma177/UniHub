@@ -11,10 +11,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Database,
-  Globe,
-  Sliders,
-  DownloadCloud,
-  UploadCloud
+  Globe
 } from 'lucide-react';
 import {
   login,
@@ -23,9 +20,9 @@ import {
   logout,
   getProfile,
   pushRemoteSync,
-  fetchRemoteSync,
-  updateLayoutModePreference
+  fetchRemoteSync
 } from '../../utils/apiClient';
+import { connectGoogleCalendar, isGoogleAuthAvailable } from '../../utils/googleCalendar';
 import { CalendarEvent, TodoItem, ClipboardSnippet, CalendarSourceState } from '../../types';
 
 interface AuthModalProps {
@@ -69,8 +66,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [email, setEmail] = useState('');
 
   // Sync state
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [layoutMode, setLayoutMode] = useState<'sidebar' | 'floating'>('sidebar');
   const [remoteCounts, setRemoteCounts] = useState<{ events: number; todos: number; snippets: number } | null>(null);
 
   useEffect(() => {
@@ -96,9 +91,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (profile && profile.user) {
         setCurrentUser(profile.user);
         onAuthStatusChange?.(true);
-        if (profile.preferences?.layout_mode) {
-          setLayoutMode(profile.preferences.layout_mode === 'floating' ? 'floating' : 'sidebar');
-        }
         const remote = await fetchRemoteSync();
         if (remote) {
           updateCountsFromData(remote);
@@ -145,7 +137,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         // Se il database è vuoto per questo utente, carica i dati locali
         const pushed = await pushRemoteSync({
-          preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
+          preferences: { gemini_api_key: geminiApiKey || null },
           authTokens: sources,
           events,
           todos,
@@ -173,7 +165,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       
       // Inizializza il nuovo account con i dati locali attuali
       const pushed = await pushRemoteSync({
-        preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
+        preferences: { gemini_api_key: geminiApiKey || null },
         authTokens: sources,
         events,
         todos,
@@ -194,20 +186,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSuccessMsg(null);
     setIsLoading(true);
     try {
-      const googleEmail = sources.googleAccountEmail || 'studente@unipi.it';
-      const mockProfile = {
-        sub: 'gsub_' + Math.abs(googleEmail.split('').reduce((a, b) => (a << 5) - a + b.charCodeAt(0), 0)),
-        email: googleEmail,
-        name: 'Studente UniPi'
-      };
+      let accessToken = sources.googleAccessToken;
+      let googleEmail = sources.googleAccountEmail;
 
-      const res = await loginWithGoogle({
-        accessToken: sources.googleAccessToken,
-        mockProfile
-      });
+      if (!accessToken && isGoogleAuthAvailable()) {
+        const googleAuth = await connectGoogleCalendar();
+        accessToken = googleAuth.accessToken;
+        googleEmail = googleAuth.email;
+      }
+
+      const payload: { accessToken?: string; mockProfile?: { sub: string; email: string; name?: string } } = accessToken
+        ? { accessToken }
+        : {
+            mockProfile: {
+              sub:
+                'gsub_' +
+                Math.abs((googleEmail || 'studente@unipi.it').split('').reduce((a, b) => (a << 5) - a + b.charCodeAt(0), 0)),
+              email: googleEmail || 'studente@unipi.it',
+              name: 'Studente UniPi'
+            }
+          };
+
+      const res = await loginWithGoogle(payload);
 
       setCurrentUser(res.user);
       onAuthStatusChange?.(true);
+
+      const mergedSources: CalendarSourceState = accessToken
+        ? {
+            ...sources,
+            googleConnected: true,
+            googleAccountEmail: googleEmail || res.user?.email || sources.googleAccountEmail,
+            googleAccessToken: accessToken
+          }
+        : sources;
 
       // Verifica dati remoti
       const remoteSync = await fetchRemoteSync();
@@ -219,17 +231,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       if (hasRemoteData && onDataSynced) {
         updateCountsFromData(remoteSync);
-        onDataSynced(remoteSync);
+        onDataSynced({
+          ...remoteSync,
+          authTokens: accessToken
+            ? {
+                ...(remoteSync.authTokens || {}),
+                google_connected: 1,
+                google_account_email: mergedSources.googleAccountEmail,
+                google_access_token: accessToken
+              }
+            : remoteSync.authTokens
+        });
         setSuccessMsg(`Connesso via Google! Dati ripristinati dal cloud.`);
       } else {
         const pushed = await pushRemoteSync({
-          preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
-          authTokens: sources,
+          preferences: { gemini_api_key: geminiApiKey || null },
+          authTokens: mergedSources,
           events,
           todos,
           snippets
         });
         updateCountsFromData(pushed);
+        if (onDataSynced && accessToken) {
+          onDataSynced({ authTokens: pushed?.authTokens });
+        }
         setSuccessMsg(`Connesso via Google come ${res.user.email || res.user.username}!`);
       }
     } catch (err: any) {
@@ -251,69 +276,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg(err.message || 'Errore durante la disconnessione');
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  // Scarica dal Database e sovrascrivi localmente
-  const handlePullFromDatabase = async () => {
-    setIsSyncing(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      const remoteData = await fetchRemoteSync();
-      if (remoteData && onDataSynced) {
-        updateCountsFromData(remoteData);
-        onDataSynced(remoteData);
-        setSuccessMsg(`Ripristinati ${remoteData.events?.length || 0} eventi e ${remoteData.todos?.length || 0} to-do dal database!`);
-      } else {
-        setErrorMsg('Sessione scaduta o nessun dato trovato nel database.');
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Errore durante il recupero dei dati');
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  // Salva i dati locali attuali nel Database (incluse aggiunte, modifiche ed eliminazioni)
-  const handlePushToDatabase = async () => {
-    setIsSyncing(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      const syncResult = await pushRemoteSync({
-        preferences: {
-          layout_mode: layoutMode,
-          gemini_api_key: geminiApiKey || null
-        },
-        authTokens: sources,
-        events,
-        todos,
-        snippets
-      });
-
-      if (!syncResult) {
-        throw new Error('Risposta non valida dal server durante il salvataggio.');
-      }
-
-      updateCountsFromData(syncResult);
-      if (onDataSynced) {
-        onDataSynced(syncResult);
-      }
-      setSuccessMsg(
-        `Salvati nel DB: ${syncResult.events?.length ?? 0} eventi, ${syncResult.todos?.length ?? 0} to-do, ${syncResult.snippets?.length ?? 0} appunti.`
-      );
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Errore di salvataggio nel database');
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  const handleLayoutModeChange = async (mode: 'sidebar' | 'floating') => {
-    setLayoutMode(mode);
-    if (currentUser) {
-      await updateLayoutModePreference(mode);
     }
   };
 
@@ -396,43 +358,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
               </div>
 
-              {/* Preferenze di Sincronizzazione e Layout */}
-              <div className="space-y-2">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <Sliders className="w-3.5 h-3.5 text-blue-500" />
-                  <span>Modalità predefinita sul tuo account:</span>
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleLayoutModeChange('sidebar')}
-                    className={`py-2 px-3 text-xs rounded-xl font-medium border text-center transition-all ${
-                      layoutMode === 'sidebar'
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    Sidebar (Laterale)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLayoutModeChange('floating')}
-                    className={`py-2 px-3 text-xs rounded-xl font-medium border text-center transition-all ${
-                      layoutMode === 'floating'
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    Floating (Finestra)
-                  </button>
-                </div>
-              </div>
-
-              {/* Statistiche dati locali vs Database */}
+              {/* Statistiche dati locali vs Database e Stato Auto-Sync */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-2.5 text-xs">
                 <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Su questo dispositivo (locali):</span>
+                  <span>Dati sincronizzati sul tuo account:</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
@@ -460,34 +390,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </span>
                   </div>
                 )}
+
+                {(currentUser.googleLinked || sources.googleConnected) && (
+                  <div className="pt-1 flex items-center gap-1.5 text-[11px] text-blue-700 dark:text-blue-400">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span className="truncate">
+                      Account collegato con Google{sources.googleAccountEmail ? ` (${sources.googleAccountEmail})` : ''}.
+                    </span>
+                  </div>
+                )}
+
                 <div className="pt-1 flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
                   <RefreshCw className="w-3 h-3 shrink-0" />
-                  <span>Auto-sync attivo: le modifiche da loggato si salvano automaticamente nel DB.</span>
+                  <span>Sincronizzazione automatica attiva (su ogni modifica e ogni 5 minuti).</span>
                 </div>
-              </div>
-
-              {/* Azioni di Sincronizzazione: Ripristina o Salva */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handlePullFromDatabase}
-                  disabled={isSyncing}
-                  className="py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-medium rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                  title="Scarica tutti i dati salvati nel database remoto"
-                >
-                  <DownloadCloud className={`w-4 h-4 text-blue-600 ${isSyncing ? 'animate-bounce' : ''}`} />
-                  <span>Ripristina dal DB</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePushToDatabase}
-                  disabled={isSyncing}
-                  className="py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                  title="Invia gli eventi e to-do attuali al database remoto"
-                >
-                  <UploadCloud className={`w-4 h-4 ${isSyncing ? 'animate-bounce' : ''}`} />
-                  <span>Salva nel DB</span>
-                </button>
               </div>
             </div>
           ) : (

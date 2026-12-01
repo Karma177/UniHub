@@ -2146,6 +2146,65 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.strictEqual(verifyAfterClear.status, 200);
   assert.strictEqual(verifyAfterClear.body.events.length, 0, 'GET /api/sync must confirm 0 events remain in DB');
   console.log('  ✓ 14l: Event/todo/snippet modification, course persistence, and deletion sync verified.');
+
+  // 14m: Login unificato (utente con username+password collega Google Calendar -> può accedere anche con Google senza duplicati)
+  const linkReg = await simulateRequest('POST', '/api/auth/register', {
+    username: 'luca_unificato',
+    password: 'PasswordSicura2026!'
+  });
+  assert.strictEqual(linkReg.status, 201);
+  const lucaUserId = linkReg.body.user.id;
+  const lucaToken = linkReg.body.token;
+
+  // Salva un evento su luca_unificato
+  await simulateRequest(
+    'POST',
+    '/api/sync',
+    {
+      events: [{ id: 'ev-luca-1', title: 'Esame Reti', start: '2026-12-10T09:00:00Z', category: 'esame', source: 'unihub' }]
+    },
+    lucaToken
+  );
+
+  // Collega account Google come avviene dopo la sincronizzazione Google Calendar
+  const linkRes = await simulateRequest(
+    'POST',
+    '/api/auth/link-google',
+    {
+      email: 'luca.calendar@gmail.com',
+      mockProfile: { sub: 'google-sub-luca-999', email: 'luca.calendar@gmail.com', name: 'Luca' }
+    },
+    lucaToken
+  );
+  assert.strictEqual(linkRes.status, 200);
+  assert.strictEqual(linkRes.body.user.googleLinked, true, 'User must report googleLinked = true after linking');
+
+  // Ora effettua logout e accedi tramite Google con la stessa email/sub -> deve ottenere lo STESSO userId ed evento
+  await simulateRequest('POST', '/api/auth/logout', undefined, lucaToken);
+  const googleUnifiedLogin = await simulateRequest('POST', '/api/auth/google', {
+    mockProfile: { sub: 'google-sub-luca-999', email: 'luca.calendar@gmail.com', name: 'Luca' }
+  });
+  assert.strictEqual(googleUnifiedLogin.status, 200);
+  assert.strictEqual(
+    googleUnifiedLogin.body.user.id,
+    lucaUserId,
+    'Google login after linking must return the exact same user ID (no duplicate user)'
+  );
+  const lucaSyncAfterGoogle = await simulateRequest('GET', '/api/sync', undefined, googleUnifiedLogin.body.token);
+  assert.strictEqual(lucaSyncAfterGoogle.status, 200);
+  assert.strictEqual(lucaSyncAfterGoogle.body.events.length, 1);
+  assert.strictEqual(lucaSyncAfterGoogle.body.events[0].id, 'ev-luca-1');
+
+  // Verifica rimozione tasti manuali/modalità predefinita da AuthModal e presenza cron 5 minuti
+  const authModalSource = fs.readFileSync('src/components/UniHubExtension/AuthModal.tsx', 'utf-8');
+  assert.ok(!authModalSource.includes('Ripristina dal DB'), 'AuthModal must not render Ripristina dal DB button');
+  assert.ok(!authModalSource.includes('Salva nel DB'), 'AuthModal must not render Salva nel DB button');
+  assert.ok(!authModalSource.includes('Modalità predefinita'), 'AuthModal must not render Modalità predefinita control');
+
+  const cloudSyncSource = fs.readFileSync('src/utils/useCloudSync.ts', 'utf-8');
+  assert.ok(cloudSyncSource.includes('5 * 60 * 1000'), 'useCloudSync must schedule 5-minute periodic sync');
+
+  console.log('  ✓ 14m: Unified username+Google login, AuthModal cleanup, and 5-minute cron sync verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

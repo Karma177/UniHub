@@ -17,6 +17,7 @@ import {
 } from './data/mockData';
 import { Sparkles, Check } from 'lucide-react';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
+import { updateLayoutModePreference } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
 
 export const MOBILE_BREAKPOINT_PX = 768;
@@ -498,6 +499,7 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
               onToastMessage={showToast}
               onClosePanel={() => setIsExtensionOpen(false)}
               onTogglePopout={() => {
+                updateLayoutModePreference('floating').catch(() => {});
                 const w = 395;
                 const h = 640;
                 const left = window.screen.width - w - 20;

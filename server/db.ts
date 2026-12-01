@@ -151,6 +151,42 @@ export class DatabaseManager {
     return (stmt.all(googleSub)[0] as unknown as DbUser) || null;
   }
 
+  /** Cerca un utente sia per email di registrazione sia per email Google Calendar già collegata nei token. */
+  getUserByLinkedGoogleEmail(email: string): DbUser | null {
+    const byEmail = this.getUserByEmail(email);
+    if (byEmail) return byEmail;
+
+    const stmt = this.db.prepare(`
+      SELECT u.* FROM users u
+      JOIN user_auth_tokens t ON t.user_id = u.id
+      WHERE t.google_connected = 1 AND LOWER(t.google_account_email) = LOWER(?)
+      LIMIT 1
+    `);
+    return (stmt.all(email)[0] as unknown as DbUser) || null;
+  }
+
+  /** Associa google_sub (e opzionalmente email) all'utente esistente senza sovrascrivere account altrui. */
+  linkGoogleAccountToUser(userId: string, params: { googleSub?: string | null; email?: string | null }): DbUser | null {
+    const user = this.getUserById(userId);
+    if (!user) return null;
+
+    const now = new Date().toISOString();
+    if (params.googleSub) {
+      const ownerBySub = this.getUserByGoogleSub(params.googleSub);
+      if (!ownerBySub || ownerBySub.id === userId) {
+        this.db.prepare('UPDATE users SET google_sub = ?, updated_at = ? WHERE id = ?').run(params.googleSub, now, userId);
+      }
+    }
+    if (params.email && !user.email) {
+      const ownerByEmail = this.getUserByEmail(params.email);
+      if (!ownerByEmail || ownerByEmail.id === userId) {
+        this.db.prepare('UPDATE users SET email = ?, updated_at = ? WHERE id = ?').run(params.email.toLowerCase(), now, userId);
+      }
+    }
+
+    return this.getUserById(userId);
+  }
+
   createSession(userId: string, token: string, durationDays: number = 30): void {
     const now = new Date();
     const expires = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);

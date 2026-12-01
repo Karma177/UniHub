@@ -16,6 +16,7 @@ import {
 } from './data/mockData';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 import { getStorageItem, setStorageItem, getInitialStorageItem } from './utils/extensionStorage';
+import { updateLayoutModePreference } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
 
 export const ExtensionApp: React.FC = () => {
@@ -376,6 +377,7 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
       } catch {}
 
       setStorageItem('unihub_launch_mode', 'sidebar');
+      updateLayoutModePreference('sidebar').catch(() => {});
 
       // 2. Re-enable Chrome sidePanel behavior on action click
       if (typeof chrome !== 'undefined' && chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === 'function') {
@@ -442,6 +444,7 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
     } catch {}
 
     setStorageItem('unihub_launch_mode', 'popup');
+    updateLayoutModePreference('floating').catch(() => {});
 
     // 2. Open popup directly (user click gesture!)
     try {

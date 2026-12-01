@@ -82,16 +82,7 @@ export async function resolveGoogleProfile(payload: {
   accessToken?: string;
   mockProfile?: { sub: string; email: string; name?: string };
 }): Promise<{ googleSub: string; email: string; name?: string } | null> {
-  // 1. Supporto per test / mock locale verificabile senza chiavi hardcodate
-  if (payload.mockProfile && payload.mockProfile.sub && payload.mockProfile.email) {
-    return {
-      googleSub: payload.mockProfile.sub,
-      email: payload.mockProfile.email.toLowerCase(),
-      name: payload.mockProfile.name
-    };
-  }
-
-  // 2. Access token Google verification via endpoint ufficiale UserInfo
+  // 1. Access token Google verification via endpoint ufficiale UserInfo (prioritario rispetto a mockProfile)
   if (payload.accessToken) {
     try {
       const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -113,7 +104,7 @@ export async function resolveGoogleProfile(payload: {
     }
   }
 
-  // 3. Credential JWT token decodifica sicura (payload unverified o test)
+  // 2. Credential JWT token decodifica sicura (payload unverified o test)
   if (payload.credential && typeof payload.credential === 'string') {
     try {
       const parts = payload.credential.split('.');
@@ -130,6 +121,15 @@ export async function resolveGoogleProfile(payload: {
     } catch (e) {
       console.warn('Decodifica credential Google JWT fallita:', e);
     }
+  }
+
+  // 3. Supporto per test / mock locale verificabile senza chiavi hardcodate
+  if (payload.mockProfile && payload.mockProfile.sub && payload.mockProfile.email) {
+    return {
+      googleSub: payload.mockProfile.sub,
+      email: payload.mockProfile.email.toLowerCase(),
+      name: payload.mockProfile.name
+    };
   }
 
   return null;

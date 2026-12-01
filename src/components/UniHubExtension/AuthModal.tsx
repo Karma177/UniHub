@@ -65,7 +65,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
 
-  // Sync state
+  // Sync counts state
   const [remoteCounts, setRemoteCounts] = useState<{ events: number; todos: number; snippets: number } | null>(null);
 
   useEffect(() => {
@@ -119,7 +119,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setCurrentUser(res.user);
       onAuthStatusChange?.(true);
 
-      // 1. Controlla se l'utente ha già dati salvati nel database remoto
+      // Controlla se l'utente ha già dati salvati nel database remoto
       const remoteSync = await fetchRemoteSync();
       const hasRemoteData = remoteSync && (
         (remoteSync.events && remoteSync.events.length > 0) ||
@@ -129,13 +129,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       if (hasRemoteData) {
         updateCountsFromData(remoteSync);
-        // Ripristina i dati del database nel client
         if (onDataSynced) {
           onDataSynced(remoteSync);
         }
         setSuccessMsg(`Accesso effettuato! Ripristinati ${remoteSync.events?.length || 0} eventi e ${remoteSync.todos?.length || 0} to-do dal database.`);
       } else {
-        // Se il database è vuoto per questo utente, carica i dati locali
         const pushed = await pushRemoteSync({
           preferences: { gemini_api_key: geminiApiKey || null },
           authTokens: sources,
@@ -162,7 +160,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await register(username, password, email || undefined);
       setCurrentUser(res.user);
       onAuthStatusChange?.(true);
-      
+
       // Inizializza il nuovo account con i dati locali attuali
       const pushed = await pushRemoteSync({
         preferences: { gemini_api_key: geminiApiKey || null },
@@ -221,7 +219,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           }
         : sources;
 
-      // Verifica dati remoti
       const remoteSync = await fetchRemoteSync();
       const hasRemoteData = remoteSync && (
         (remoteSync.events && remoteSync.events.length > 0) ||

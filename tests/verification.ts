@@ -2204,7 +2204,11 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   const cloudSyncSource = fs.readFileSync('src/utils/useCloudSync.ts', 'utf-8');
   assert.ok(cloudSyncSource.includes('5 * 60 * 1000'), 'useCloudSync must schedule 5-minute periodic sync');
 
-  console.log('  ✓ 14m: Unified username+Google login, AuthModal cleanup, and 5-minute cron sync verified.');
+  const sourcesModalCleaned = fs.readFileSync('src/components/UniHubExtension/SourcesModal.tsx', 'utf-8');
+  assert.ok(!sourcesModalCleaned.includes('Modalità Apertura Estensione'), 'SourcesModal must not render Modalità Apertura Estensione section');
+  assert.ok(!sourcesModalCleaned.includes('Redirect URI estensione'), 'SourcesModal must not render Redirect URI estensione section');
+
+  console.log('  ✓ 14m: Unified username+Google login, AuthModal/SourcesModal cleanup, and 5-minute cron sync verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

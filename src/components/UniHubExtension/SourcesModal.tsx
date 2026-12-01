@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarSourceState, CalendarEvent } from '../../types';
-import { connectGoogleCalendar, fetchGoogleCalendarEvents, getExtensionOAuthRedirectUri } from '../../utils/googleCalendar';
-import { linkGoogleAccount, updateLayoutModePreference } from '../../utils/apiClient';
+import { connectGoogleCalendar, fetchGoogleCalendarEvents } from '../../utils/googleCalendar';
+import { linkGoogleAccount } from '../../utils/apiClient';
 import {
   X,
   Calendar,
@@ -14,10 +14,7 @@ import {
   Trash2,
   ExternalLink,
   ShieldCheck,
-  Sparkles,
-  PanelRight,
-  AppWindow,
-  Copy
+  Sparkles
 } from 'lucide-react';
 
 interface SourcesModalProps {
@@ -51,37 +48,6 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
   const [isSyncingGcal, setIsSyncingGcal] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [gcalSuccessToast, setGcalSuccessToast] = useState<string | null>(null);
-  const [copiedRedirectUri, setCopiedRedirectUri] = useState(false);
-  const redirectUri = getExtensionOAuthRedirectUri();
-  const [extensionLaunchMode, setExtensionLaunchMode] = useState<'sidebar' | 'popup'>(() => {
-    try {
-      const saved = localStorage.getItem('unihub_launch_mode');
-      return saved === 'popup' ? 'popup' : 'sidebar';
-    } catch {
-      return 'sidebar';
-    }
-  });
-
-  const handleSetLaunchMode = async (mode: 'sidebar' | 'popup') => {
-    setExtensionLaunchMode(mode);
-    updateLayoutModePreference(mode === 'popup' ? 'floating' : 'sidebar').catch(() => {});
-    try {
-      localStorage.setItem('unihub_launch_mode', mode);
-      const extAPI = typeof browser !== 'undefined' ? browser : (typeof chrome !== 'undefined' ? chrome : null);
-      if (extAPI?.storage?.local) {
-        await extAPI.storage.local.set({ unihub_launch_mode: mode });
-      }
-      if (extAPI?.action?.setPopup) {
-        if (mode === 'popup') {
-          extAPI.action.setPopup({ popup: 'sidepanel.html?mode=popup' }).catch(() => {});
-        } else {
-          extAPI.action.setPopup({ popup: '' }).catch(() => {});
-        }
-      }
-    } catch (err) {
-      console.warn('Error setting launch mode:', err);
-    }
-  };
 
   const toggleGoogle = async () => {
     if (sources.googleConnected) {
@@ -327,43 +293,11 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
               </button>
             </div>
 
-            {redirectUri && !sources.googleConnected && (
-              <div className="mt-2.5 p-2.5 bg-slate-100 rounded-lg border border-slate-200 text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="font-semibold text-slate-800 text-[11px]">
-                    Redirect URI estensione per Google Cloud Console:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(redirectUri);
-                      setCopiedRedirectUri(true);
-                      setTimeout(() => setCopiedRedirectUri(false), 2000);
-                    }}
-                    className="text-[10px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 hover:scale-105 active:scale-95 transition-transform shrink-0"
-                    title="Copia Redirect URI"
-                  >
-                    {copiedRedirectUri ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
-                    <span>{copiedRedirectUri ? 'Copiato!' : 'Copia URI'}</span>
-                  </button>
-                </div>
-                <div className="font-mono text-[10px] text-slate-700 bg-white p-1.5 rounded border border-slate-300 break-all select-all">
-                  {redirectUri}
-                </div>
-                <div className="text-[10px] text-slate-500 leading-tight">
-                  Aggiungi questo URL negli <em>&quot;URI di reindirizzamento autorizzati&quot;</em> dell&apos;ID Client su Google Cloud Console per completare l&apos;autenticazione.
-                </div>
-              </div>
-            )}
-
             {googleError && (
               <div className="mt-2 p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-start gap-2">
                 <AlertTriangle size={14} className="text-rose-600 shrink-0 mt-0.5" />
                 <div className="min-w-0 break-words">
                   <strong>Errore di autenticazione Google:</strong> {googleError}
-                  <div className="text-[11px] text-rose-700 mt-1">
-                    Se riscontri <code>redirect_uri_mismatch</code>, copia il Redirect URI sopra e incollalo negli <strong>&quot;URI di reindirizzamento autorizzati&quot;</strong> del tuo ID Client in Google Cloud Console.
-                  </div>
                 </div>
               </div>
             )}
@@ -549,69 +483,6 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
                 <Check size={12} /> Chiave API salvata con successo nelle Fonti!
               </div>
             )}
-          </div>
-
-          {/* Section 4: Extension Launch Mode (Sidebar vs Floating Popup) */}
-          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <AppWindow size={16} className="text-indigo-600" />
-                <h4 className="font-bold text-slate-900">Modalità Apertura Estensione</h4>
-              </div>
-              <span className="text-xs text-indigo-700 font-semibold uppercase">Layout</span>
-            </div>
-
-            <p className="text-xs text-slate-700 leading-relaxed">
-              Scegli come deve aprirsi UniHub quando clicchi sull'icona nella barra degli strumenti del browser:
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleSetLaunchMode('sidebar')}
-                className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1 ${
-                  extensionLaunchMode === 'sidebar'
-                    ? 'bg-blue-50/70 border-blue-600 text-blue-900 shadow-xs'
-                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
-                }`}
-              >
-                <div className="flex items-center justify-between w-full">
-                  <span className="font-bold text-xs flex items-center gap-1.5">
-                    <PanelRight size={14} className={extensionLaunchMode === 'sidebar' ? 'text-blue-700' : 'text-slate-500'} />
-                    Sidebar Laterale
-                  </span>
-                  {extensionLaunchMode === 'sidebar' && <Check size={14} className="text-blue-700" />}
-                </div>
-                <span className="text-[11px] text-slate-600 leading-normal">
-                  Barra laterale nativa ancorata allo schermo
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSetLaunchMode('popup')}
-                className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1 ${
-                  extensionLaunchMode === 'popup'
-                    ? 'bg-blue-50/70 border-blue-600 text-blue-900 shadow-xs'
-                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
-                }`}
-              >
-                <div className="flex items-center justify-between w-full">
-                  <span className="font-bold text-xs flex items-center gap-1.5">
-                    <AppWindow size={14} className={extensionLaunchMode === 'popup' ? 'text-blue-700' : 'text-slate-500'} />
-                    Finestra Fluttuante
-                  </span>
-                  {extensionLaunchMode === 'popup' && <Check size={14} className="text-blue-700" />}
-                </div>
-                <span className="text-[11px] text-slate-600 leading-normal">
-                  Popup fluttuante classico a larghezza fissa (385px)
-                </span>
-              </button>
-            </div>
-
-            <div className="bg-amber-50/80 border border-amber-200/80 rounded-lg p-2.5 text-[11px] text-amber-900 leading-relaxed">
-              💡 <strong>Suggerimento Firefox:</strong> Per spostare la barra laterale dal lato sinistro al <strong>lato destro</strong> dello schermo, clicca sulla freccina accanto al titolo <em>"UniHub"</em> in cima alla sidebar di Firefox e seleziona <em>"Sposta la barra laterale a destra"</em>.
-            </div>
           </div>
         </div>
 

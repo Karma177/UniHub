@@ -23,7 +23,7 @@ import {
   fetchRemoteSync
 } from '../../utils/apiClient';
 import { connectGoogleCalendar, isGoogleAuthAvailable } from '../../utils/googleCalendar';
-import { setStorageItem } from '../../utils/extensionStorage';
+import { setStorageItem, removeStorageItem } from '../../utils/extensionStorage';
 import { CalendarEvent, TodoItem, ClipboardSnippet, CalendarSourceState } from '../../types';
 
 export interface SyncedPayloadData {
@@ -373,6 +373,7 @@ interface AuthModalProps {
   geminiApiKey: string;
   onAuthStatusChange?: (isLoggedIn: boolean) => void;
   onDataSynced?: (data: SyncedPayloadData) => void;
+  onLoggedOut?: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -384,7 +385,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   sources,
   geminiApiKey,
   onAuthStatusChange,
-  onDataSynced
+  onDataSynced,
+  onLoggedOut
 }) => {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -439,10 +441,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSuccessMsg(null);
     try {
       await logout();
+      await removeStorageItem('unihub_onboarding_done');
       setCurrentUser(null);
       setRemoteCounts(null);
       onAuthStatusChange?.(false);
-      setSuccessMsg('Disconnesso con successo.');
+      if (onLoggedOut) {
+        onLoggedOut();
+      } else {
+        setSuccessMsg('Disconnesso con successo.');
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Errore durante la disconnessione');
     } finally {

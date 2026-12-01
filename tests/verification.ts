@@ -2377,6 +2377,14 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.ok(sourcesGcalCheck.includes('silent: true'), 'SourcesModal/googleCalendar must support silent token check before interactive prompt');
 
   console.log('  ✓ 14p: Saved Google Calendar token restoration on username+password login verified.');
+
+  // 14q: Reset dati locali e ritorno alla schermata principale di login dopo logout
+  const panelLogoutCode = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  const authLogoutCode = fs.readFileSync('src/components/UniHubExtension/AuthModal.tsx', 'utf-8');
+  assert.ok(panelLogoutCode.includes('handleLoggedOut') && panelLogoutCode.includes('onLoggedOut={handleLoggedOut}'), 'UniHubExtensionPanel must wire handleLoggedOut to AuthModal');
+  assert.ok(panelLogoutCode.includes('setEvents([])') && panelLogoutCode.includes('setShowWelcome(true)'), 'handleLoggedOut must reset events and return to WelcomeScreen/login');
+  assert.ok(authLogoutCode.includes('onLoggedOut?.()') || authLogoutCode.includes('onLoggedOut()'), 'AuthModal handleLogout must invoke onLoggedOut callback');
+  console.log('  ✓ 14q: Logout data reset and return to login screen verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

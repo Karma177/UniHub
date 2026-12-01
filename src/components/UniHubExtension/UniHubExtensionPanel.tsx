@@ -10,7 +10,7 @@ import { WelcomeScreen } from './WelcomeScreen';
 import { AiScanReviewModal } from './AiScanReviewModal';
 import { syncEventToGoogleCalendar } from '../../utils/googleCalendar';
 import { getAuthToken } from '../../utils/apiClient';
-import { getStorageItem, setStorageItem } from '../../utils/extensionStorage';
+import { getStorageItem, setStorageItem, removeStorageItem } from '../../utils/extensionStorage';
 import {
   CalendarEvent,
   UnifiedNotification,
@@ -134,6 +134,37 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       });
     }
     onToastMessage(toastText);
+  };
+
+  const handleLoggedOut = () => {
+    setEvents([]);
+    setTodos([]);
+    setSnippets([]);
+    setNotifications([]);
+    setSources({
+      googleConnected: false,
+      googleAccountEmail: undefined,
+      googleAccessToken: undefined,
+      icsFeeds: [],
+      unipiAgendaMockConnected: false
+    });
+    setGeminiApiKey('');
+    setActiveScreen('calendar');
+    setIsLoggedIn(false);
+    setShowAuthModal(false);
+    setShowWelcome(true);
+    for (const key of [
+      'unihub_events',
+      'unihub_todos',
+      'unihub_snippets',
+      'unihub_notifications',
+      'unihub_sources',
+      'unihub_gemini_key',
+      'unihub_onboarding_done'
+    ]) {
+      removeStorageItem(key).catch(() => {});
+    }
+    onToastMessage('Disconnesso. Dati locali azzerati.');
   };
 
   // Filter out any Alice or Valutami notifications
@@ -493,6 +524,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           geminiApiKey={geminiApiKey}
           onAuthStatusChange={setIsLoggedIn}
           onDataSynced={(data) => applySyncedData(data)}
+          onLoggedOut={handleLoggedOut}
         />
       )}
 

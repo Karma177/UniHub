@@ -2282,6 +2282,55 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.strictEqual(linkBAfterUnlink.status, 200, 'Second user can link Google after first user explicitly unlinks it');
 
   console.log('  ✓ 14n: Duplicate Google account linking prevention and conflict checks verified.');
+
+  // 14o: Tema chiaro coerente per AuthModal e WelcomeScreen alla prima installazione
+  const authModalLightCode = fs.readFileSync('src/components/UniHubExtension/AuthModal.tsx', 'utf-8');
+  assert.ok(!authModalLightCode.includes('dark:bg-'), 'AuthModal must use consistent light theme without dark: overrides');
+  assert.ok(authModalHtml.includes('bg-white') && authModalHtml.includes('bg-blue-700'), 'AuthModal SSR must render UniHub light theme');
+
+  const { WelcomeScreen } = await import('../src/components/UniHubExtension/WelcomeScreen');
+  const welcomeHtml = ReactDOMServer.renderToString(
+    React.createElement(WelcomeScreen, {
+      events: [],
+      todos: [],
+      snippets: [],
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      geminiApiKey: '',
+      onContinueAsGuest: () => {},
+      onAuthenticated: () => {}
+    })
+  );
+  assert.ok(welcomeHtml.includes('Benvenuto in UniHub'), 'WelcomeScreen must display welcome heading');
+  assert.ok(welcomeHtml.includes('Continua come Guest'), 'WelcomeScreen must provide Guest option');
+  assert.ok(welcomeHtml.includes('Accedi con Google'), 'WelcomeScreen must provide Google login option');
+  assert.ok(welcomeHtml.includes('Accedi') && welcomeHtml.includes('Registrati'), 'WelcomeScreen must provide login/register tabs');
+  assert.ok(!welcomeHtml.includes('dark:bg-'), 'WelcomeScreen must match UniHub light theme');
+
+  const { UniHubExtensionPanel } = await import('../src/components/UniHubExtension/UniHubExtensionPanel');
+  const panelWelcomeHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubExtensionPanel, {
+      events: [],
+      setEvents: () => {},
+      notifications: [],
+      setNotifications: () => {},
+      todos: [],
+      setTodos: () => {},
+      snippets: [],
+      setSnippets: () => {},
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      setSources: () => {},
+      isScanning: false,
+      onScanRequest: () => {},
+      scanResult: null,
+      setScanResult: () => {},
+      geminiApiKey: '',
+      setGeminiApiKey: () => {},
+      onToastMessage: () => {},
+      initialShowWelcome: true
+    })
+  );
+  assert.ok(panelWelcomeHtml.includes('data-testid="welcome-screen"'), 'UniHubExtensionPanel must render WelcomeScreen when initialShowWelcome is true');
+  console.log('  ✓ 14o: Light-themed AuthModal and first-install WelcomeScreen (Login / Guest) verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

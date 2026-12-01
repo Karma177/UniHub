@@ -5,10 +5,12 @@ import { UnifiedNotificationsView } from './UnifiedNotificationsView';
 import { TodoListView } from './TodoListView';
 import { ClipboardView } from './ClipboardView';
 import { SourcesModal } from './SourcesModal';
-import { AuthModal } from './AuthModal';
+import { AuthModal, SyncedPayloadData } from './AuthModal';
+import { WelcomeScreen } from './WelcomeScreen';
 import { AiScanReviewModal } from './AiScanReviewModal';
 import { syncEventToGoogleCalendar } from '../../utils/googleCalendar';
 import { getAuthToken } from '../../utils/apiClient';
+import { getStorageItem, setStorageItem } from '../../utils/extensionStorage';
 import {
   CalendarEvent,
   UnifiedNotification,
@@ -40,6 +42,7 @@ interface UniHubExtensionPanelProps {
   onClosePanel?: () => void;
   onTogglePopout?: () => void;
   isPopup?: boolean;
+  initialShowWelcome?: boolean;
 }
 
 export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
@@ -63,16 +66,75 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   onToastMessage,
   onClosePanel,
   onTogglePopout,
-  isPopup = false
+  isPopup = false,
+  initialShowWelcome
 }) => {
   const [activeScreen, setActiveScreen] = useState<ExtensionView>('calendar');
   const [showSourcesModal, setShowSourcesModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [showWelcome, setShowWelcome] = useState<boolean>(Boolean(initialShowWelcome));
 
   useEffect(() => {
-    getAuthToken().then(token => setIsLoggedIn(Boolean(token))).catch(() => {});
-  }, []);
+    if (initialShowWelcome !== undefined) return;
+    let active = true;
+    (async () => {
+      try {
+        const [token, onboardingDone] = await Promise.all([
+          getAuthToken(),
+          getStorageItem<string>('unihub_onboarding_done', '')
+        ]);
+        if (!active) return;
+        setIsLoggedIn(Boolean(token));
+        if (token) {
+          if (!onboardingDone) {
+            await setStorageItem('unihub_onboarding_done', 'auth');
+          }
+          setShowWelcome(false);
+        } else if (!onboardingDone) {
+          setShowWelcome(true);
+        }
+      } catch {}
+    })();
+    return () => {
+      active = false;
+    };
+  }, [initialShowWelcome]);
+
+  const applySyncedData = (data: SyncedPayloadData, toastText: string = 'Dati sincronizzati con il database!') => {
+    if (data.events) {
+      setEvents(data.events);
+      try { localStorage.setItem('unihub_events', JSON.stringify(data.events)); } catch {}
+    }
+    if (data.todos) {
+      setTodos(data.todos);
+      try { localStorage.setItem('unihub_todos', JSON.stringify(data.todos)); } catch {}
+    }
+    if (data.snippets) {
+      setSnippets(data.snippets);
+      try { localStorage.setItem('unihub_snippets', JSON.stringify(data.snippets)); } catch {}
+    }
+    if (data.preferences?.gemini_api_key !== undefined) {
+      const keyVal = data.preferences.gemini_api_key || '';
+      setGeminiApiKey(keyVal);
+      try { localStorage.setItem('unihub_gemini_key', keyVal); } catch {}
+    }
+    if (data.authTokens) {
+      setSources(prev => {
+        const next: CalendarSourceState = {
+          ...prev,
+          googleConnected: Boolean(data.authTokens.google_connected),
+          googleAccountEmail: data.authTokens.google_account_email || undefined,
+          googleAccessToken: data.authTokens.google_access_token || undefined,
+          unipiAgendaMockConnected: Boolean(data.authTokens.unipi_agenda_connected),
+          icsFeeds: Array.isArray(data.authTokens.ics_feeds) ? data.authTokens.ics_feeds : prev.icsFeeds
+        };
+        try { localStorage.setItem('unihub_sources', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    }
+    onToastMessage(toastText);
+  };
 
   // Filter out any Alice or Valutami notifications
   const allowedNotifications = notifications.filter(
@@ -308,6 +370,32 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     }
   };
 
+  if (showWelcome) {
+    return (
+      <WelcomeScreen
+        events={events}
+        todos={todos}
+        snippets={snippets}
+        sources={sources}
+        geminiApiKey={geminiApiKey}
+        onContinueAsGuest={() => {
+          setStorageItem('unihub_onboarding_done', 'guest').catch(() => {});
+          setShowWelcome(false);
+        }}
+        onAuthenticated={(_user, syncedData, message) => {
+          setStorageItem('unihub_onboarding_done', 'auth').catch(() => {});
+          setIsLoggedIn(true);
+          if (syncedData) {
+            applySyncedData(syncedData, message || 'Accesso effettuato e dati sincronizzati!');
+          } else if (message) {
+            onToastMessage(message);
+          }
+          setShowWelcome(false);
+        }}
+      />
+    );
+  }
+
   return (
     <aside aria-label="Pannello Estensione UniHub" className="w-full h-full flex flex-col bg-white overflow-hidden font-sans">
       {/* Extension Header */}
@@ -404,40 +492,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           sources={sources}
           geminiApiKey={geminiApiKey}
           onAuthStatusChange={setIsLoggedIn}
-          onDataSynced={(data) => {
-            if (data.events) {
-              setEvents(data.events);
-              try { localStorage.setItem('unihub_events', JSON.stringify(data.events)); } catch {}
-            }
-            if (data.todos) {
-              setTodos(data.todos);
-              try { localStorage.setItem('unihub_todos', JSON.stringify(data.todos)); } catch {}
-            }
-            if (data.snippets) {
-              setSnippets(data.snippets);
-              try { localStorage.setItem('unihub_snippets', JSON.stringify(data.snippets)); } catch {}
-            }
-            if (data.preferences?.gemini_api_key !== undefined) {
-              const keyVal = data.preferences.gemini_api_key || '';
-              setGeminiApiKey(keyVal);
-              try { localStorage.setItem('unihub_gemini_key', keyVal); } catch {}
-            }
-            if (data.authTokens) {
-              setSources(prev => {
-                const next: CalendarSourceState = {
-                  ...prev,
-                  googleConnected: Boolean(data.authTokens.google_connected),
-                  googleAccountEmail: data.authTokens.google_account_email || undefined,
-                  googleAccessToken: data.authTokens.google_access_token || undefined,
-                  unipiAgendaMockConnected: Boolean(data.authTokens.unipi_agenda_connected),
-                  icsFeeds: Array.isArray(data.authTokens.ics_feeds) ? data.authTokens.ics_feeds : prev.icsFeeds
-                };
-                try { localStorage.setItem('unihub_sources', JSON.stringify(next)); } catch {}
-                return next;
-              });
-            }
-            onToastMessage('Dati sincronizzati con il database!');
-          }}
+          onDataSynced={(data) => applySyncedData(data)}
         />
       )}
 

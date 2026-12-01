@@ -99,12 +99,17 @@ export function getExtensionOAuthRedirectUri(): string | null {
   return null;
 }
 
+export interface ConnectGoogleOptions {
+  silent?: boolean;
+  loginHint?: string;
+}
+
 /**
  * Trigger OAuth 2.0 popup:
  * - Native Manifest V3 flow via chrome.identity.launchWebAuthFlow (no external remote scripts)
  * - Web/localhost fallback via Google Identity Services
  */
-export async function connectGoogleCalendar(): Promise<GoogleAuthResult> {
+export async function connectGoogleCalendar(options?: ConnectGoogleOptions): Promise<GoogleAuthResult> {
   const clientId = getGoogleClientId();
   if (!clientId) {
     throw new Error('Nessun Google Client ID configurato. Verifica il valore di VITE_GOOGLE_CLIENT_ID in .env');
@@ -128,13 +133,15 @@ export async function connectGoogleCalendar(): Promise<GoogleAuthResult> {
     console.log('[Google OAuth Native MV3] Extension redirect URI:', redirectUri);
 
     const scope = encodeURIComponent('https://www.googleapis.com/auth/calendar.events email profile');
+    const promptParam = options?.silent ? 'none' : 'consent';
+    const hintParam = options?.loginHint ? `&login_hint=${encodeURIComponent(options.loginHint)}` : '';
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
       clientId
-    )}&response_type=token&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scope}&prompt=consent`;
+    )}&response_type=token&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scope}&prompt=${promptParam}${hintParam}`;
 
     const responseUrl = await new Promise<string>((resolve, reject) => {
       identityApi.launchWebAuthFlow(
-        { url: authUrl, interactive: true },
+        { url: authUrl, interactive: !options?.silent },
         (redirectUrl: string | undefined) => {
           if (typeof chrome !== 'undefined' && chrome.runtime?.lastError) {
             const err = chrome.runtime.lastError.message || 'Accesso annullato o non riuscito';
@@ -242,7 +249,7 @@ export async function connectGoogleCalendar(): Promise<GoogleAuthResult> {
         }
       });
 
-      client.requestAccessToken({ prompt: 'consent' });
+      client.requestAccessToken({ prompt: options?.silent ? '' : 'consent' });
     } catch (err: any) {
       console.error('[Google OAuth] Eccezione inizializzazione:', err);
       reject(err);

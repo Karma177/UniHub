@@ -491,18 +491,12 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
     <div
       className={
         isPopup
-          ? 'w-[385px] max-w-[385px] min-w-[385px] h-[590px] max-h-[590px] p-1 bg-slate-100 rounded-xl flex flex-col font-sans select-none antialiased overflow-hidden'
+          ? 'w-[385px] max-w-[385px] min-w-[385px] h-[590px] max-h-[590px] bg-slate-50 flex flex-col font-sans select-none antialiased overflow-hidden'
           : 'w-full h-screen bg-slate-50 flex flex-col font-sans select-none antialiased overflow-hidden'
       }
     >
       {/* Extension Panel */}
-      <div
-        className={
-          isPopup
-            ? 'flex-1 flex flex-col h-full overflow-hidden w-full rounded-xl border border-slate-200/90 bg-white shadow-xs'
-            : 'flex-1 flex flex-col h-full overflow-hidden w-full'
-        }
-      >
+      <div className="flex-1 flex flex-col h-full overflow-hidden w-full">
         <UniHubExtensionPanel
           events={events}
           setEvents={setEvents}

@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CalendarSourceState, CalendarEvent } from '../../types';
 import { connectGoogleCalendar, fetchGoogleCalendarEvents } from '../../utils/googleCalendar';
-import { getAuthToken, linkGoogleAccount, unlinkGoogleAccount } from '../../utils/apiClient';
+import { getAuthToken, getProfile, linkGoogleAccount, unlinkGoogleAccount } from '../../utils/apiClient';
 import {
   X,
   Calendar,
@@ -49,6 +49,33 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [gcalSuccessToast, setGcalSuccessToast] = useState<string | null>(null);
 
+  // Controllo all'apertura: se l'utente loggato ha già collegato Google Calendar nel DB, ripristina subito stato e token
+  useEffect(() => {
+    if (sources.googleConnected && sources.googleAccessToken) return;
+    let active = true;
+    (async () => {
+      try {
+        const sessionToken = await getAuthToken();
+        if (!sessionToken) return;
+        const profile = await getProfile();
+        const savedTokens = profile?.authTokens;
+        if (active && savedTokens?.google_connected) {
+          setSources(prev => ({
+            ...prev,
+            googleConnected: true,
+            googleAccountEmail: savedTokens.google_account_email || prev.googleAccountEmail,
+            googleAccessToken: savedTokens.google_access_token || prev.googleAccessToken
+          }));
+        }
+      } catch {
+        // ignore network errors on background hydration
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [sources.googleConnected, sources.googleAccessToken, setSources]);
+
   const toggleGoogle = async () => {
     if (sources.googleConnected) {
       unlinkGoogleAccount().catch(() => {});
@@ -68,10 +95,49 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
     setIsConnectingGoogle(true);
     setGoogleError(null);
     try {
-      const auth = await connectGoogleCalendar();
+      // Prima di richiedere il login OAuth, controlla se l'utente loggato ha già un collegamento/token salvato nel DB
+      const sessionToken = await getAuthToken();
+      if (sessionToken) {
+        const profile = await getProfile();
+        const savedTokens = profile?.authTokens;
+        if (savedTokens?.google_connected && (savedTokens.google_access_token || savedTokens.google_account_email)) {
+          setSources(prev => ({
+            ...prev,
+            googleConnected: true,
+            googleAccountEmail: savedTokens.google_account_email || prev.googleAccountEmail,
+            googleAccessToken: savedTokens.google_access_token || prev.googleAccessToken
+          }));
+
+          if (savedTokens.google_access_token) {
+            try {
+              const events = await fetchGoogleCalendarEvents(savedTokens.google_access_token);
+              if (onImportGoogleEvents && events.length > 0) {
+                onImportGoogleEvents(events);
+                setGcalSuccessToast(`Ripristinato collegamento Google (${savedTokens.google_account_email || 'account salvato'}) e sincronizzati ${events.length} eventi!`);
+              } else {
+                setGcalSuccessToast(`Account Google già collegato (${savedTokens.google_account_email || 'attivo'})!`);
+              }
+              setTimeout(() => setGcalSuccessToast(null), 4000);
+              return;
+            } catch {
+              // Se il token salvato risulta scaduto, prosegui tentando il rinnovo silenzioso prima dell'OAuth interattivo
+            }
+          } else {
+            setGcalSuccessToast(`Account Google già collegato (${savedTokens.google_account_email})!`);
+            setTimeout(() => setGcalSuccessToast(null), 4000);
+            return;
+          }
+        }
+      }
+
+      let auth;
+      try {
+        auth = await connectGoogleCalendar({ silent: true, loginHint: sources.googleAccountEmail });
+      } catch {
+        auth = await connectGoogleCalendar({ loginHint: sources.googleAccountEmail });
+      }
 
       // Check preventivo prima di ammettere il collegamento: verifica che l'account Google non sia già collegato altrove
-      const sessionToken = await getAuthToken();
       if (sessionToken) {
         await linkGoogleAccount({ accessToken: auth.accessToken, email: auth.email });
       }
@@ -106,16 +172,63 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
   };
 
   const handleManualSyncGoogle = async () => {
-    if (!sources.googleAccessToken) {
-      // Re-trigger login to obtain fresh token
-      await toggleGoogle();
-      return;
-    }
-
     setIsSyncingGcal(true);
     setGoogleError(null);
     try {
-      const events = await fetchGoogleCalendarEvents(sources.googleAccessToken);
+      let tokenToUse = sources.googleAccessToken;
+      if (!tokenToUse) {
+        const sessionToken = await getAuthToken();
+        if (sessionToken) {
+          const profile = await getProfile();
+          if (profile?.authTokens?.google_access_token) {
+            tokenToUse = profile.authTokens.google_access_token;
+            setSources(prev => ({
+              ...prev,
+              googleConnected: true,
+              googleAccountEmail: profile.authTokens.google_account_email || prev.googleAccountEmail,
+              googleAccessToken: tokenToUse
+            }));
+          }
+        }
+      }
+
+      if (tokenToUse) {
+        try {
+          const events = await fetchGoogleCalendarEvents(tokenToUse);
+          if (onImportGoogleEvents) {
+            onImportGoogleEvents(events);
+          }
+          setGcalSuccessToast(`Sincronizzati ${events.length} eventi dal tuo Google Calendar!`);
+          setTimeout(() => setGcalSuccessToast(null), 4000);
+          return;
+        } catch (syncErr: any) {
+          const msg = String(syncErr?.message || '');
+          if (!msg.includes('scaduta') && !msg.includes('401') && !msg.includes('Invalid Credentials')) {
+            throw syncErr;
+          }
+        }
+      }
+
+      // Rinnovo silenzioso se possibile, altrimenti popup con login_hint
+      let auth;
+      try {
+        auth = await connectGoogleCalendar({ silent: true, loginHint: sources.googleAccountEmail });
+      } catch {
+        auth = await connectGoogleCalendar({ loginHint: sources.googleAccountEmail });
+      }
+
+      const sessionToken = await getAuthToken();
+      if (sessionToken) {
+        await linkGoogleAccount({ accessToken: auth.accessToken, email: auth.email });
+      }
+      setSources(prev => ({
+        ...prev,
+        googleConnected: true,
+        googleAccountEmail: auth.email,
+        googleAccessToken: auth.accessToken
+      }));
+
+      const events = await fetchGoogleCalendarEvents(auth.accessToken);
       if (onImportGoogleEvents) {
         onImportGoogleEvents(events);
       }

@@ -77,10 +77,16 @@ export const AuthCredentialsForm: React.FC<AuthCredentialsFormProps> = ({
   ) => {
     await setStorageItem('unihub_onboarding_done', 'auth');
     const remoteSync = await fetchRemoteSync();
+    const hasRemoteAuthOrFeeds = Boolean(
+      remoteSync?.authTokens?.google_connected ||
+      (Array.isArray(remoteSync?.authTokens?.ics_feeds) && remoteSync.authTokens.ics_feeds.length > 0) ||
+      remoteSync?.preferences?.gemini_api_key
+    );
     const hasRemoteData = remoteSync && (
       (remoteSync.events && remoteSync.events.length > 0) ||
       (remoteSync.todos && remoteSync.todos.length > 0) ||
-      (remoteSync.snippets && remoteSync.snippets.length > 0)
+      (remoteSync.snippets && remoteSync.snippets.length > 0) ||
+      hasRemoteAuthOrFeeds
     );
 
     if (hasRemoteData) {

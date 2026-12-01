@@ -2337,6 +2337,46 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.ok(!extSourceNoDefaults.includes('INITIAL_CALENDAR_EVENTS') && !extSourceNoDefaults.includes('INITIAL_TODOS'), 'ExtensionApp.tsx must not pre-populate default mock events or todos');
 
   console.log('  ✓ 14o: Light-themed AuthModal, WelcomeScreen (Login / Guest), and clean empty defaults verified.');
+
+  // 14p: Ripristino automatico collegamento e token Google Calendar al login con username+password
+  const regGcalPersist = await simulateRequest('POST', '/api/auth/register', {
+    username: 'gcal_persist_user',
+    password: 'PasswordGcal123!'
+  });
+  assert.strictEqual(regGcalPersist.status, 201);
+  const gpToken = regGcalPersist.body.token;
+
+  await simulateRequest(
+    'POST',
+    '/api/auth/link-google',
+    {
+      accessToken: 'ya29.saved_calendar_token_abc',
+      email: 'persist.cal@gmail.com',
+      mockProfile: { sub: 'sub-persist-cal-1', email: 'persist.cal@gmail.com', name: 'Persist Cal' }
+    },
+    gpToken
+  );
+
+  // Logout (simula nuovo dispositivo/riapertura pulita) e rilogin con username+password
+  await simulateRequest('POST', '/api/auth/logout', undefined, gpToken);
+  const gpLogin = await simulateRequest('POST', '/api/auth/login', {
+    username: 'gcal_persist_user',
+    password: 'PasswordGcal123!'
+  });
+  assert.strictEqual(gpLogin.status, 200);
+  assert.strictEqual(gpLogin.body.authTokens.google_connected, 1, 'Password login must return saved google_connected = 1');
+  assert.strictEqual(gpLogin.body.authTokens.google_access_token, 'ya29.saved_calendar_token_abc', 'Password login must return saved google_access_token');
+
+  const gpMe = await simulateRequest('GET', '/api/auth/me', undefined, gpLogin.body.token);
+  assert.strictEqual(gpMe.status, 200);
+  assert.strictEqual(gpMe.body.authTokens.google_connected, 1);
+  assert.strictEqual(gpMe.body.authTokens.google_account_email, 'persist.cal@gmail.com');
+
+  const sourcesGcalCheck = fs.readFileSync('src/components/UniHubExtension/SourcesModal.tsx', 'utf-8');
+  assert.ok(sourcesGcalCheck.includes('savedTokens?.google_connected'), 'SourcesModal must check DB saved Google connection before asking to reconnect');
+  assert.ok(sourcesGcalCheck.includes('silent: true'), 'SourcesModal/googleCalendar must support silent token check before interactive prompt');
+
+  console.log('  ✓ 14p: Saved Google Calendar token restoration on username+password login verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

@@ -460,6 +460,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </span>
                   </div>
                 )}
+                <div className="pt-1 flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+                  <RefreshCw className="w-3 h-3 shrink-0" />
+                  <span>Auto-sync attivo: le modifiche da loggato si salvano automaticamente nel DB.</span>
+                </div>
               </div>
 
               {/* Azioni di Sincronizzazione: Ripristina o Salva */}

@@ -9,12 +9,6 @@ import {
   CalendarSourceState,
   AiScanResult
 } from './types';
-import {
-  INITIAL_CALENDAR_EVENTS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_TODOS,
-  INITIAL_CLIPBOARD
-} from './data/mockData';
 import { Sparkles, Check } from 'lucide-react';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 import { updateLayoutModePreference } from './utils/apiClient';
@@ -86,41 +80,41 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
   const [isExtensionOpen, setIsExtensionOpen] = useState<boolean>(true);
   const [extensionMode, setExtensionMode] = useState<'docked' | 'popup' | 'fullscreen'>('docked');
 
-  // Persistence with localStorage
+  // Persistence with localStorage (nessun dato fittizio di default alla prima installazione)
   const [events, setEvents] = useState<CalendarEvent[]>(() => {
     try {
       const saved = localStorage.getItem('unihub_events');
-      return saved ? JSON.parse(saved) : INITIAL_CALENDAR_EVENTS;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return INITIAL_CALENDAR_EVENTS;
+      return [];
     }
   });
 
   const [notifications, setNotifications] = useState<UnifiedNotification[]>(() => {
     try {
       const saved = localStorage.getItem('unihub_notifications');
-      const parsed = saved ? JSON.parse(saved) : INITIAL_NOTIFICATIONS;
+      const parsed = saved ? JSON.parse(saved) : [];
       return parsed.filter((n: UnifiedNotification) => n.portal !== 'Alice' && n.portal !== 'Valutami');
     } catch {
-      return INITIAL_NOTIFICATIONS;
+      return [];
     }
   });
 
   const [todos, setTodos] = useState<TodoItem[]>(() => {
     try {
       const saved = localStorage.getItem('unihub_todos');
-      return saved ? JSON.parse(saved) : INITIAL_TODOS;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return INITIAL_TODOS;
+      return [];
     }
   });
 
   const [snippets, setSnippets] = useState<ClipboardSnippet[]>(() => {
     try {
       const saved = localStorage.getItem('unihub_snippets');
-      return saved ? JSON.parse(saved) : INITIAL_CLIPBOARD;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return INITIAL_CLIPBOARD;
+      return [];
     }
   });
 

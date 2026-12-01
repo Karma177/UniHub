@@ -2330,7 +2330,13 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
     })
   );
   assert.ok(panelWelcomeHtml.includes('data-testid="welcome-screen"'), 'UniHubExtensionPanel must render WelcomeScreen when initialShowWelcome is true');
-  console.log('  ✓ 14o: Light-themed AuthModal and first-install WelcomeScreen (Login / Guest) verified.');
+
+  const appSourceNoDefaults = fs.readFileSync('src/App.tsx', 'utf-8');
+  const extSourceNoDefaults = fs.readFileSync('src/ExtensionApp.tsx', 'utf-8');
+  assert.ok(!appSourceNoDefaults.includes('INITIAL_CALENDAR_EVENTS') && !appSourceNoDefaults.includes('INITIAL_TODOS'), 'App.tsx must not pre-populate default mock events or todos');
+  assert.ok(!extSourceNoDefaults.includes('INITIAL_CALENDAR_EVENTS') && !extSourceNoDefaults.includes('INITIAL_TODOS'), 'ExtensionApp.tsx must not pre-populate default mock events or todos');
+
+  console.log('  ✓ 14o: Light-themed AuthModal, WelcomeScreen (Login / Guest), and clean empty defaults verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

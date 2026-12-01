@@ -8,12 +8,6 @@ import {
   CalendarSourceState,
   AiScanResult
 } from './types';
-import {
-  INITIAL_CALENDAR_EVENTS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_TODOS,
-  INITIAL_CLIPBOARD
-} from './data/mockData';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 import { getStorageItem, setStorageItem, getInitialStorageItem } from './utils/extensionStorage';
 import { updateLayoutModePreference } from './utils/apiClient';
@@ -23,19 +17,19 @@ export const ExtensionApp: React.FC = () => {
   const isLoadedRef = useRef(false);
   const [isLocalReady, setIsLocalReady] = useState(false);
 
-  // State with cross-browser extension storage + localStorage
+  // State with cross-browser extension storage + localStorage (nessun dato fittizio di default)
   const [events, setEvents] = useState<CalendarEvent[]>(() =>
-    getInitialStorageItem('unihub_events', INITIAL_CALENDAR_EVENTS)
+    getInitialStorageItem('unihub_events', [])
   );
   const [notifications, setNotifications] = useState<UnifiedNotification[]>(() => {
-    const initial = getInitialStorageItem('unihub_notifications', INITIAL_NOTIFICATIONS);
+    const initial = getInitialStorageItem('unihub_notifications', []);
     return initial.filter((n: UnifiedNotification) => n.portal !== 'Alice' && n.portal !== 'Valutami');
   });
   const [todos, setTodos] = useState<TodoItem[]>(() =>
-    getInitialStorageItem('unihub_todos', INITIAL_TODOS)
+    getInitialStorageItem('unihub_todos', [])
   );
   const [snippets, setSnippets] = useState<ClipboardSnippet[]>(() =>
-    getInitialStorageItem('unihub_snippets', INITIAL_CLIPBOARD)
+    getInitialStorageItem('unihub_snippets', [])
   );
   const [sources, setSources] = useState<CalendarSourceState>(() =>
     getInitialStorageItem('unihub_sources', {
@@ -68,10 +62,10 @@ export const ExtensionApp: React.FC = () => {
           savedSources,
           savedKey
         ] = await Promise.all([
-          getStorageItem('unihub_events', INITIAL_CALENDAR_EVENTS),
-          getStorageItem('unihub_notifications', INITIAL_NOTIFICATIONS),
-          getStorageItem('unihub_todos', INITIAL_TODOS),
-          getStorageItem('unihub_snippets', INITIAL_CLIPBOARD),
+          getStorageItem('unihub_events', []),
+          getStorageItem('unihub_notifications', []),
+          getStorageItem('unihub_todos', []),
+          getStorageItem('unihub_snippets', []),
           getStorageItem('unihub_sources', {
             googleConnected: false,
             googleAccountEmail: undefined,

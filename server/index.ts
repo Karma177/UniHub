@@ -349,10 +349,10 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
     }
   });
 
-  // 7. Salva ed unifica eventi, todo, clipboard, preferenze e token dell'utente
+  // 7. Salva ed unifica eventi, todo, clipboard, pomodoro, preferenze e token dell'utente
   app.post('/api/sync', requireAuth, (req: AuthenticatedRequest, res) => {
     try {
-      const { preferences, authTokens, events, todos, snippets } = req.body;
+      const { preferences, authTokens, events, todos, snippets, pomodoroTasks, pomodoroSettings } = req.body;
       let safeAuthTokens = authTokens;
 
       if (authTokens?.google_connected && authTokens?.google_account_email) {
@@ -376,10 +376,12 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
 
       const updatedSyncData = db.syncUserData(req.user!.id, {
         preferences,
+        pomodoroSettings,
         authTokens: safeAuthTokens,
         events,
         todos,
-        snippets
+        snippets,
+        pomodoroTasks
       });
       res.json({
         success: true,
@@ -395,8 +397,8 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
   // 8. Aggiorna selettivamente le preferenze di visualizzazione ('sidebar' | 'floating') e API key Gemini
   app.put('/api/sync/preferences', requireAuth, (req: AuthenticatedRequest, res) => {
     try {
-      const { layout_mode, gemini_api_key } = req.body;
-      const updatedPrefs = db.upsertPreferences(req.user!.id, { layout_mode, gemini_api_key });
+      const { layout_mode, gemini_api_key, pomodoro_settings } = req.body;
+      const updatedPrefs = db.upsertPreferences(req.user!.id, { layout_mode, gemini_api_key, pomodoro_settings });
       res.json({ success: true, preferences: updatedPrefs });
     } catch (err: any) {
       console.error('Errore update preferences:', err);

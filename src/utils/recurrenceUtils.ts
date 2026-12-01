@@ -1,6 +1,7 @@
 import { CalendarEvent, EventCategory } from '../types';
 
 export type RecurrenceFrequency = 'once' | 'daily' | 'weekly' | 'monthly' | 'custom';
+export type SeriesEditScope = 'single' | 'following' | 'all';
 
 export interface RecurrenceConfig {
   frequency: RecurrenceFrequency;
@@ -35,11 +36,11 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function formatYyyyMmDd(d: Date): string {
+export function formatYyyyMmDd(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-function parseLocalYyyyMmDd(dateStr: string): Date | null {
+export function parseLocalYyyyMmDd(dateStr: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
   if (!m) return null;
   const year = parseInt(m[1], 10);
@@ -50,17 +51,18 @@ function parseLocalYyyyMmDd(dateStr: string): Date | null {
   return d;
 }
 
-export function getDefaultUntilDate(startDateYyyyMmDd: string, frequency: RecurrenceFrequency): string {
+/**
+ * Restituisce la scadenza di default per "Fino a..":
+ * stesso giorno nel mese successivo (clamped a fine mese es. 31/01 -> 28/02, 13/04 -> 13/05).
+ */
+export function getDefaultUntilDate(startDateYyyyMmDd: string, _frequency?: RecurrenceFrequency): string {
   const base = parseLocalYyyyMmDd(startDateYyyyMmDd) || new Date();
-  const target = new Date(base.getFullYear(), base.getMonth(), base.getDate());
-  if (frequency === 'daily') {
-    target.setDate(target.getDate() + 30);
-  } else if (frequency === 'monthly') {
-    target.setMonth(target.getMonth() + 6);
-  } else {
-    // weekly o custom: default 3 mesi (~12 settimane)
-    target.setDate(target.getDate() + 84);
-  }
+  const baseDay = base.getDate();
+  const targetYear = base.getFullYear();
+  const targetMonth = base.getMonth() + 1;
+  const daysInNextMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const clampedDay = Math.min(baseDay, daysInNextMonth);
+  const target = new Date(targetYear, targetMonth, clampedDay);
   return formatYyyyMmDd(target);
 }
 
@@ -68,11 +70,11 @@ function buildOccurrenceEvent(
   dateStr: string,
   input: CreateRecurringEventInput,
   index: number,
-  groupId: string
+  groupId: string,
+  isRecurring: boolean
 ): CalendarEvent {
   const startDt = new Date(`${dateStr}T${input.startTime}:00`);
   const endDt = new Date(`${dateStr}T${input.endTime}:00`);
-  // Gestisce eventi che terminano dopo la mezzanotte
   if (endDt.getTime() < startDt.getTime()) {
     endDt.setDate(endDt.getDate() + 1);
   }
@@ -85,7 +87,8 @@ function buildOccurrenceEvent(
     end: endDt.toISOString(),
     location: input.location || 'Università di Pisa',
     category: input.category,
-    source: 'unihub'
+    source: 'unihub',
+    ...(isRecurring ? { recurrenceGroupId: groupId } : {})
   };
 }
 
@@ -102,7 +105,7 @@ export function generateRecurringEvents(input: CreateRecurringEventInput): Calen
   const groupId = 'manual-' + Math.random().toString(36).substring(2, 9);
 
   if (freq === 'once') {
-    return [buildOccurrenceEvent(formatYyyyMmDd(startLocal), input, 0, groupId)];
+    return [buildOccurrenceEvent(formatYyyyMmDd(startLocal), input, 0, groupId, false)];
   }
 
   const untilStr =
@@ -112,7 +115,7 @@ export function generateRecurringEvents(input: CreateRecurringEventInput): Calen
   const untilLocal = parseLocalYyyyMmDd(untilStr) || startLocal;
 
   if (untilLocal.getTime() < startLocal.getTime()) {
-    return [buildOccurrenceEvent(formatYyyyMmDd(startLocal), input, 0, groupId)];
+    return [buildOccurrenceEvent(formatYyyyMmDd(startLocal), input, 0, groupId, false)];
   }
 
   const occurrenceDates: string[] = [];
@@ -161,5 +164,83 @@ export function generateRecurringEvents(input: CreateRecurringEventInput): Calen
     occurrenceDates.push(formatYyyyMmDd(startLocal));
   }
 
-  return occurrenceDates.map((dStr, idx) => buildOccurrenceEvent(dStr, input, idx, groupId));
+  const isRecurring = occurrenceDates.length > 1;
+  return occurrenceDates.map((dStr, idx) => buildOccurrenceEvent(dStr, input, idx, groupId, isRecurring));
+}
+
+/**
+ * Applica la modifica di un evento ricorrente allo scope scelto:
+ * - 'single': solo questo evento
+ * - 'following': questo evento e tutti quelli successivi nella stessa serie
+ * - 'all': tutti gli eventi della stessa serie
+ */
+export function applySeriesEventEdit(
+  allEvents: CalendarEvent[],
+  originalEvent: CalendarEvent,
+  editedEvent: CalendarEvent,
+  scope: SeriesEditScope
+): CalendarEvent[] {
+  const groupId = originalEvent.recurrenceGroupId;
+  if (!groupId || scope === 'single') {
+    return allEvents.map(ev => (ev.id === originalEvent.id ? editedEvent : ev));
+  }
+
+  const origStartMs = originalEvent.start ? new Date(originalEvent.start).getTime() : 0;
+  const newStartDate = editedEvent.start ? new Date(editedEvent.start) : null;
+  const newEndDate = editedEvent.end ? new Date(editedEvent.end) : null;
+  const durationMs =
+    newStartDate && newEndDate && !isNaN(newStartDate.getTime()) && !isNaN(newEndDate.getTime())
+      ? Math.max(0, newEndDate.getTime() - newStartDate.getTime())
+      : 0;
+
+  // Eventuale spostamento di giorni rispetto alla data originale dell'evento modificato
+  const dayDeltaMs =
+    originalEvent.start && newStartDate && !isNaN(newStartDate.getTime())
+      ? Math.round(
+          (new Date(newStartDate.getFullYear(), newStartDate.getMonth(), newStartDate.getDate()).getTime() -
+            new Date(
+              new Date(originalEvent.start).getFullYear(),
+              new Date(originalEvent.start).getMonth(),
+              new Date(originalEvent.start).getDate()
+            ).getTime())
+        )
+      : 0;
+
+  return allEvents.map(ev => {
+    if (ev.id === originalEvent.id) {
+      return editedEvent;
+    }
+    if (ev.recurrenceGroupId !== groupId) {
+      return ev;
+    }
+    const evStartMs = ev.start ? new Date(ev.start).getTime() : 0;
+    if (scope === 'following' && evStartMs < origStartMs) {
+      return ev;
+    }
+
+    let nextStart = ev.start;
+    let nextEnd = ev.end;
+    if (ev.start && newStartDate && !isNaN(newStartDate.getTime())) {
+      const evDate = new Date(ev.start);
+      if (!isNaN(evDate.getTime())) {
+        const shiftedDay = new Date(evDate.getTime() + dayDeltaMs);
+        shiftedDay.setHours(newStartDate.getHours(), newStartDate.getMinutes(), 0, 0);
+        nextStart = shiftedDay.toISOString();
+        if (durationMs > 0) {
+          nextEnd = new Date(shiftedDay.getTime() + durationMs).toISOString();
+        }
+      }
+    }
+
+    return {
+      ...ev,
+      title: editedEvent.title,
+      course: editedEvent.course,
+      location: editedEvent.location,
+      category: editedEvent.category,
+      description: editedEvent.description,
+      start: nextStart,
+      end: nextEnd
+    };
+  });
 }

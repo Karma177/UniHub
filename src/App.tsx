@@ -13,6 +13,11 @@ import { Sparkles, Check } from 'lucide-react';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 import { updateLayoutModePreference } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
+import {
+  DEFAULT_POMODORO_SETTINGS,
+  type PomodoroSettings,
+  type PomodoroTask
+} from './utils/pomodoro';
 
 export const MOBILE_BREAKPOINT_PX = 768;
 
@@ -147,6 +152,24 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
     }
   });
 
+  const [pomodoroTasks, setPomodoroTasks] = useState<PomodoroTask[]>(() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('unihub_pomodoro_tasks') : null;
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [pomodoroSettings, setPomodoroSettings] = useState<PomodoroSettings>(() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('unihub_pomodoro_settings') : null;
+      return saved ? { ...DEFAULT_POMODORO_SETTINGS, ...JSON.parse(saved) } : DEFAULT_POMODORO_SETTINGS;
+    } catch {
+      return DEFAULT_POMODORO_SETTINGS;
+    }
+  });
+
   // Scanner state
   const [isScanning, setIsScanning] = useState(false);
   const [scanResult, setScanResult] = useState<AiScanResult | null>(null);
@@ -160,11 +183,15 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
     snippets,
     sources,
     geminiApiKey,
+    pomodoroTasks,
+    pomodoroSettings,
     setEvents,
     setTodos,
     setSnippets,
     setSources,
-    setGeminiApiKey
+    setGeminiApiKey,
+    setPomodoroTasks,
+    setPomodoroSettings
   });
 
   // Sync state changes to localStorage
@@ -187,6 +214,14 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
   useEffect(() => {
     localStorage.setItem('unihub_sources', JSON.stringify(sources));
   }, [sources]);
+
+  useEffect(() => {
+    localStorage.setItem('unihub_pomodoro_tasks', JSON.stringify(pomodoroTasks));
+  }, [pomodoroTasks]);
+
+  useEffect(() => {
+    localStorage.setItem('unihub_pomodoro_settings', JSON.stringify(pomodoroSettings));
+  }, [pomodoroSettings]);
 
   useEffect(() => {
     localStorage.setItem('unihub_gemini_key', geminiApiKey);
@@ -404,6 +439,10 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
             setScanResult={setScanResult}
             geminiApiKey={geminiApiKey}
             setGeminiApiKey={setGeminiApiKey}
+            pomodoroTasks={pomodoroTasks}
+            setPomodoroTasks={setPomodoroTasks}
+            pomodoroSettings={pomodoroSettings}
+            setPomodoroSettings={setPomodoroSettings}
             onToastMessage={showToast}
             onClosePanel={undefined}
             onTogglePopout={undefined}
@@ -490,6 +529,10 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
               setScanResult={setScanResult}
               geminiApiKey={geminiApiKey}
               setGeminiApiKey={setGeminiApiKey}
+              pomodoroTasks={pomodoroTasks}
+              setPomodoroTasks={setPomodoroTasks}
+              pomodoroSettings={pomodoroSettings}
+              setPomodoroSettings={setPomodoroSettings}
               onToastMessage={showToast}
               onClosePanel={() => setIsExtensionOpen(false)}
               onTogglePopout={() => {

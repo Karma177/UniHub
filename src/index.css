@@ -53,3 +53,33 @@ body.extension-popup {
   overflow: hidden !important;
 }
 
+@keyframes pomodoroDriftA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate3d(14px, 10px, 0) scale(1.12);
+    opacity: 0.4;
+  }
+}
+
+@keyframes pomodoroDriftB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.05);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translate3d(-16px, -12px, 0) scale(0.95);
+    opacity: 0.35;
+  }
+}
+
+.pomodoro-ambient-blob-a {
+  animation: pomodoroDriftA 7s ease-in-out infinite;
+}
+
+.pomodoro-ambient-blob-b {
+  animation: pomodoroDriftB 9s ease-in-out infinite;
+}
+

@@ -475,7 +475,7 @@ console.log('Test 5: React Component Rendering and DOM Inspection');
   assert.ok(!headerHtml.includes('PROTOTIPO'), 'UniHubHeader must not render PROTOTIPO');
   assert.ok(!headerHtml.includes('Estensione Universitaria'), 'UniHubHeader must not render subtitle');
   assert.ok(!headerHtml.includes('Fonti'), 'UniHubHeader must not render "Fonti"');
-  assert.ok(headerHtml.includes('aria-label="Impostazioni sorgenti"'), 'UniHubHeader sources button must have accessible aria-label');
+  assert.ok(headerHtml.includes('aria-label="Collegamenti"'), 'UniHubHeader links button must have accessible aria-label Collegamenti');
   assert.ok(headerHtml.includes('>SCAN<'), 'UniHubHeader scan button must render SCAN');
   assert.ok(!headerHtml.includes('Scansiona pagina corrente per scadenze</'), 'UniHubHeader must not render long scan text visibly');
   assert.ok(headerHtml.includes('aria-label="Centro Notifiche"'), 'UniHubHeader must feature dedicated Bell button');
@@ -2059,7 +2059,7 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
       isLoggedIn: true
     })
   );
-  assert.ok(headerWithAuthHtml.includes('Account &amp; Sync') || headerWithAuthHtml.includes('Account & Sync'), 'UniHubHeader must render Account & Sync button');
+  assert.ok(headerWithAuthHtml.includes('>Account<'), 'UniHubHeader must render Account button in menu');
   console.log('  ✓ 14j: AuthModal and UniHubHeader account controls rendered successfully in SSR.');
 
   // 14k: Test di Ripristino Dati al Login (Logout -> Elimina dati locali -> Rilogin -> Dati ripristinati)
@@ -2468,12 +2468,575 @@ console.log('Test 15: Modalità Avanzata & Ripetizione Eventi');
       calSourceRec.includes('Personalizzato'),
     'Ripetizione section must include all 5 frequency options'
   );
-  assert.ok(calSourceRec.includes('Fino a?'), 'Recurrence section must include Fino a? date picker');
+  assert.ok(calSourceRec.includes('Fino a..'), 'Recurrence section must include Fino a.. date label');
+  assert.ok(!calSourceRec.includes('Ogni quanto si deve ripetere?'), 'Recurrence section must omit Ogni quanto si deve ripetere?');
 
   const panelRec = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
   assert.ok(panelRec.includes('onAddEvents={handleAddEvents}'), 'UniHubExtensionPanel must pass onAddEvents to UnifiedCalendarView');
 
   console.log('  ✓ Test 15 passed: Modalità avanzata & recurring events verified.');
+}
+
+// ==========================================
+// TEST 16: Slash Date Format, Series Edit Scopes, Expired Stripes/Toggle, Header Order & Pomodoro View
+// ==========================================
+console.log('Test 16: Slash date formatting, series edits, expired styling/toggle, header order & Pomodoro View');
+{
+  const React = (await import('react')).default;
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const {
+    autoFormatItalianDateSlashInput,
+    formatItalianSlashDate
+  } = await import('../src/utils/timeUtils');
+  const {
+    getDefaultUntilDate,
+    generateRecurringEvents,
+    applySeriesEventEdit
+  } = await import('../src/utils/recurrenceUtils');
+  const {
+    DEFAULT_POMODORO_SETTINGS,
+    getNextPomodoroModeAfterCompletion,
+    computePomodoroSummary,
+    getSecondsForMode,
+    isBreakMode
+  } = await import('../src/utils/pomodoro');
+  const { UnifiedCalendarView } = await import('../src/components/UniHubExtension/UnifiedCalendarView');
+  const { UniHubHeader } = await import('../src/components/UniHubExtension/UniHubHeader');
+  const { PomodoroView } = await import('../src/components/UniHubExtension/PomodoroView');
+
+  // 16a: Auto-slash date formatting (every 2 digits -> /) & +1 month default Until date
+  assert.strictEqual(autoFormatItalianDateSlashInput('13', '1'), '13/');
+  assert.strictEqual(autoFormatItalianDateSlashInput('1304', '13/0'), '13/04/');
+  assert.strictEqual(autoFormatItalianDateSlashInput('130426', '13/04/2'), '13/04/26');
+  assert.strictEqual(autoFormatItalianDateSlashInput('13', '13/'), '13', 'Backspace after slash must delete cleanly');
+  assert.strictEqual(getDefaultUntilDate('2026-04-13'), '2026-05-13');
+  assert.strictEqual(formatItalianSlashDate(getDefaultUntilDate('2026-04-13')), '13/05/26');
+  assert.strictEqual(getDefaultUntilDate('2026-01-31'), '2026-02-28', 'Month overflow must clamp to Feb 28');
+
+  // 16b: Series event edit scopes ('single', 'following', 'all')
+  const weeklySeries = generateRecurringEvents({
+    title: 'Corso DB',
+    category: 'lezione',
+    startDate: '2026-12-01',
+    startTime: '10:00',
+    endTime: '12:00',
+    location: 'Aula A',
+    recurrence: { frequency: 'weekly', untilDate: '2026-12-15' }
+  });
+  assert.strictEqual(weeklySeries.length, 3);
+  assert.ok(Boolean(weeklySeries[0].recurrenceGroupId), 'Generated series events must share recurrenceGroupId');
+
+  const singleUpdated = applySeriesEventEdit(
+    weeklySeries,
+    weeklySeries[1],
+    {
+      title: 'Corso DB (Speciale)',
+      category: 'lezione',
+      dateYyyyMmDd: '2026-12-08',
+      startTime: '11:00',
+      endTime: '13:00',
+      location: 'Aula C'
+    },
+    'single'
+  );
+  assert.strictEqual(singleUpdated[0].title, 'Corso DB');
+  assert.strictEqual(singleUpdated[1].title, 'Corso DB (Speciale)');
+  assert.strictEqual(singleUpdated[2].title, 'Corso DB');
+  assert.strictEqual(singleUpdated[1].recurrenceGroupId, undefined, 'Detached single event clears recurrenceGroupId');
+
+  const followingUpdated = applySeriesEventEdit(
+    weeklySeries,
+    weeklySeries[1],
+    {
+      title: 'Corso DB v2',
+      category: 'lezione',
+      dateYyyyMmDd: '2026-12-08',
+      startTime: '14:00',
+      endTime: '16:00',
+      location: 'Aula B'
+    },
+    'following'
+  );
+  assert.strictEqual(followingUpdated[0].title, 'Corso DB', 'Earlier occurrence remains unchanged');
+  assert.strictEqual(followingUpdated[1].title, 'Corso DB v2');
+  assert.strictEqual(followingUpdated[2].title, 'Corso DB v2');
+
+  const allUpdated = applySeriesEventEdit(
+    weeklySeries,
+    weeklySeries[1],
+    {
+      title: 'Corso DB Globale',
+      category: 'ricevimento',
+      dateYyyyMmDd: '2026-12-08',
+      startTime: '09:00',
+      endTime: '10:30',
+      location: 'Lab 2'
+    },
+    'all'
+  );
+  assert.ok(allUpdated.every((ev) => ev.title === 'Corso DB Globale' && ev.category === 'ricevimento' && ev.location === 'Lab 2'));
+  assert.strictEqual(allUpdated[0].start?.slice(0, 10), '2026-12-01', 'Each occurrence preserves its own calendar date');
+  assert.strictEqual(allUpdated[2].start?.slice(0, 10), '2026-12-15', 'Last occurrence preserves its own calendar date');
+
+  // 16c: Expired events hidden in List mode, shown with gray stripes in Calendar timegrid, circular toggle present
+  const nowRef = new Date();
+  const expiredStart = new Date(nowRef.getFullYear(), nowRef.getMonth(), nowRef.getDate(), 0, 5);
+  const expiredEnd = new Date(nowRef.getFullYear(), nowRef.getMonth(), nowRef.getDate(), 0, 45);
+  // Ensure test event is strictly in the past relative to nowRef; if nowRef is before 00:46, shift back 1 day
+  const usePrevDay = nowRef.getHours() === 0 && nowRef.getMinutes() < 50;
+  if (usePrevDay) {
+    expiredStart.setDate(expiredStart.getDate() - 1);
+    expiredEnd.setDate(expiredEnd.getDate() - 1);
+  }
+  const expiredEvt = {
+    id: 'evt-past-check',
+    title: 'Evento Scaduto Test',
+    category: 'lezione' as const,
+    start: expiredStart.toISOString(),
+    end: expiredEnd.toISOString(),
+    source: 'unihub' as const
+  };
+
+  const listModeHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      defaultDisplayMode: 'list',
+      events: [expiredEvt]
+    })
+  );
+  assert.ok(listModeHtml.includes('data-testid="toggle-expired-list-button"'), 'Lista view must include circular expired-events toggle');
+  assert.ok(!listModeHtml.includes('Evento Scaduto Test'), 'Expired event must be hidden in default Lista view');
+
+  if (!usePrevDay) {
+    const gridModeHtml = ReactDOMServer.renderToString(
+      React.createElement(UnifiedCalendarView, {
+        defaultDisplayMode: 'timegrid',
+        events: [expiredEvt]
+      })
+    );
+    assert.ok(
+      gridModeHtml.includes('data-testid="calendar-grid-event-expired"'),
+      'Expired event must render as striped gray block in Calendario grid mode'
+    );
+    assert.ok(gridModeHtml.includes('repeating-linear-gradient'), 'Expired calendar grid block must have diagonal stripe styling');
+  }
+
+  // 16d: Header order (Pomodoro -> Notifiche -> Menu), Menu order (Account -> Collegamenti), Pomodoro View states
+  const fullHeaderHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'calendar',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 1,
+      pendingTodosCount: 0,
+      onOpenAuth: () => {},
+      isLoggedIn: false,
+      onOpenPomodoroView: () => {},
+      pomodoroState: { isRunning: false, remainingSeconds: 1500, totalSeconds: 1500 }
+    })
+  );
+  const scanBtnIdx = fullHeaderHtml.indexOf('>SCAN<');
+  const pomoBtnIdx = fullHeaderHtml.indexOf('data-testid="pomodoro-tomato-button"');
+  const bellBtnIdx = fullHeaderHtml.indexOf('aria-label="Centro Notifiche"');
+  const menuBtnIdx = fullHeaderHtml.indexOf('aria-label="Menu opzioni"');
+  assert.ok(
+    scanBtnIdx > 0 && pomoBtnIdx > scanBtnIdx && bellBtnIdx > pomoBtnIdx && menuBtnIdx > bellBtnIdx,
+    'Header action buttons must appear in order: SCAN -> Pomodoro -> Notifiche -> Menu'
+  );
+  assert.ok(!fullHeaderHtml.includes('data-testid="pomodoro-progress"'), 'Centered timer pill must NOT show when timer is inactive');
+
+  const accountMenuIdx = fullHeaderHtml.indexOf('data-testid="header-open-auth-btn"');
+  const linksMenuIdx = fullHeaderHtml.indexOf('data-testid="header-open-links-btn"');
+  assert.ok(accountMenuIdx > 0 && linksMenuIdx > accountMenuIdx, 'Account must appear before Collegamenti in Menu opzioni');
+  assert.ok(fullHeaderHtml.includes('>Account<') && fullHeaderHtml.includes('>Collegamenti<'), 'Menu labels must read Account and Collegamenti');
+
+  const breakHeaderHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'calendar',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 0,
+      pendingTodosCount: 0,
+      onOpenPomodoroView: () => {},
+      pomodoroMode: 'shortBreak',
+      pomodoroState: { isRunning: true, remainingSeconds: 240, totalSeconds: 300 }
+    })
+  );
+  assert.ok(breakHeaderHtml.includes('data-testid="pomodoro-progress"'), 'Centered timer pill must show when break timer is active');
+  assert.ok(breakHeaderHtml.includes('bg-sky-50'), 'Break timer pill must be light blue');
+
+  const pomoScreenHeaderHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'pomodoro',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 0,
+      pendingTodosCount: 0,
+      onBackFromPomodoro: () => {}
+    })
+  );
+  assert.ok(pomoScreenHeaderHtml.includes('data-testid="pomodoro-back-calendar-button"'), 'Pomodoro screen header must replace tomato icon with Calendar icon');
+  assert.ok(!pomoScreenHeaderHtml.includes('role="tablist"'), '3-tab calendar/todo/clipboard bar must hide when Pomodoro view is open');
+
+  // 16e: Pomodoro mode cycling, summary & PomodoroView SSR
+  assert.strictEqual(isBreakMode('pomodoro'), false);
+  assert.strictEqual(isBreakMode('shortBreak'), true);
+  assert.strictEqual(isBreakMode('longBreak'), true);
+  assert.strictEqual(getSecondsForMode('shortBreak', DEFAULT_POMODORO_SETTINGS), 300);
+  const afterPomo1 = getNextPomodoroModeAfterCompletion('pomodoro', 0, DEFAULT_POMODORO_SETTINGS);
+  assert.strictEqual(afterPomo1.nextMode, 'shortBreak');
+  assert.strictEqual(afterPomo1.nextCompletedPomodorosInCycle, 1);
+  const afterPomo4 = getNextPomodoroModeAfterCompletion('pomodoro', 3, DEFAULT_POMODORO_SETTINGS);
+  assert.strictEqual(afterPomo4.nextMode, 'longBreak');
+  assert.strictEqual(afterPomo4.nextCompletedPomodorosInCycle, 4);
+
+  const summary = computePomodoroSummary(
+    [{ id: 'pt-1', title: 'Ripasso Reti', completedPomos: 3, targetPomos: 4, completed: false }],
+    1500,
+    'pomodoro',
+    DEFAULT_POMODORO_SETTINGS,
+    new Date('2026-12-01T18:48:00')
+  );
+  assert.strictEqual(summary.completedPomos, 3);
+  assert.strictEqual(summary.targetPomos, 4);
+  assert.strictEqual(summary.finishAtFormatted, '19:13');
+  assert.strictEqual(summary.remainingHoursLabel, '0.4h');
+
+  const pomoFocusHtml = ReactDOMServer.renderToString(
+    React.createElement(PomodoroView, {
+      mode: 'pomodoro',
+      pomodoroState: { isRunning: false, remainingSeconds: 1500, totalSeconds: 1500 },
+      settings: DEFAULT_POMODORO_SETTINGS,
+      tasks: [{ id: 'pt-1', title: 'Ripasso Reti', completedPomos: 1, targetPomos: 3, completed: false }],
+      activeTaskId: 'pt-1',
+      todos: [{ id: 'td-1', text: 'Studiare TCP', completed: false }],
+      onSwitchMode: () => {},
+      onToggleStartPause: () => {},
+      onResetTimer: () => {},
+      onSkipPhase: () => {},
+      onUpdateSettings: () => {},
+      onSelectActiveTask: () => {},
+      onToggleTaskComplete: () => {},
+      onAddTask: () => {},
+      onUpdateTask: () => {},
+      onDeleteTask: () => {},
+      onClearFinishedTasks: () => {},
+      onClearAllTasks: () => {}
+    })
+  );
+  assert.ok(pomoFocusHtml.includes('data-pomodoro-color="#8f2424"'), 'PomodoroView in focus mode must render dark red background');
+  assert.ok(pomoFocusHtml.includes('25:00') && pomoFocusHtml.includes('AVVIA'), 'PomodoroView must show timer countdown and AVVIA button');
+  assert.ok(pomoFocusHtml.includes('data-testid="pomodoro-import-todo-btn"'), 'PomodoroView must include + To-Do import button');
+
+  const pomoBreakHtml = ReactDOMServer.renderToString(
+    React.createElement(PomodoroView, {
+      mode: 'shortBreak',
+      pomodoroState: { isRunning: true, remainingSeconds: 300, totalSeconds: 300 },
+      settings: DEFAULT_POMODORO_SETTINGS,
+      tasks: [],
+      activeTaskId: null,
+      todos: [],
+      onSwitchMode: () => {},
+      onToggleStartPause: () => {},
+      onResetTimer: () => {},
+      onSkipPhase: () => {},
+      onUpdateSettings: () => {},
+      onSelectActiveTask: () => {},
+      onToggleTaskComplete: () => {},
+      onAddTask: () => {},
+      onUpdateTask: () => {},
+      onDeleteTask: () => {},
+      onClearFinishedTasks: () => {},
+      onClearAllTasks: () => {}
+    })
+  );
+  assert.ok(pomoBreakHtml.includes('data-pomodoro-color="#2c7da0"'), 'PomodoroView in short break mode must render light blue background');
+  assert.ok(pomoBreakHtml.includes('PAUSA'), 'PomodoroView must show PAUSA when timer is running');
+
+  console.log('  ✓ Test 16 passed: Date slash format, series edit scope, expired events, header order & PomodoroView verified.');
+}
+
+// ==========================================
+// TEST 17: Sticky Controls, Session Persistence, Branding Color, Italian Pomodoro, 8 Themes, Trash Menu, SourcesModal & DB Sync
+// ==========================================
+console.log('Test 17: Sticky calendar bar, Pomodoro themes/Italian UI, trash menu, SourcesModal light header & Pomodoro DB sync');
+{
+  const React = (await import('react')).default;
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const {
+    DEFAULT_POMODORO_SETTINGS,
+    POMODORO_COLOR_THEMES,
+    getPomodoroActiveTheme,
+    resolveNextActivePomodoroTaskId
+  } = await import('../src/utils/pomodoro');
+  const { UnifiedCalendarView } = await import('../src/components/UniHubExtension/UnifiedCalendarView');
+  const { UniHubHeader } = await import('../src/components/UniHubExtension/UniHubHeader');
+  const { PomodoroView } = await import('../src/components/UniHubExtension/PomodoroView');
+  const { SourcesModal } = await import('../src/components/UniHubExtension/SourcesModal');
+  const { DatabaseManager } = await import('../server/db');
+
+  // 17a: Sticky calendar controls bar
+  const calStickyHtml = ReactDOMServer.renderToString(
+    React.createElement(UnifiedCalendarView, {
+      defaultDisplayMode: 'list',
+      events: []
+    })
+  );
+  assert.ok(calStickyHtml.includes('data-testid="calendar-controls-bar"'), 'Calendar controls bar must exist');
+  assert.ok(calStickyHtml.includes('sticky -top-3.5'), 'Calendar controls bar must remain sticky during scrolling');
+
+  // 17b: Auto-check default ON, 8 theme colors across all 3 modes & auto-advance next task
+  assert.strictEqual(DEFAULT_POMODORO_SETTINGS.autoCheckTasks, true, 'autoCheckTasks must default to true');
+  assert.strictEqual(DEFAULT_POMODORO_SETTINGS.autoCompleteLinkedTodo, true, 'autoCompleteLinkedTodo must default to true');
+  assert.deepStrictEqual(
+    Object.keys(POMODORO_COLOR_THEMES).sort(),
+    ['azzurro', 'blu_scuro', 'giallo', 'nero', 'rosa', 'rosso', 'verde', 'viola'],
+    'All 8 requested Pomodoro colors must be configured'
+  );
+  assert.strictEqual(getPomodoroActiveTheme('longBreak', DEFAULT_POMODORO_SETTINGS).bgHex, '#3aa174', 'Long Break must use light green by default');
+  assert.strictEqual(
+    getPomodoroActiveTheme('pomodoro', { ...DEFAULT_POMODORO_SETTINGS, themeColor: 'viola' }).bgHex,
+    '#6b21a8'
+  );
+  assert.strictEqual(
+    getPomodoroActiveTheme('shortBreak', { ...DEFAULT_POMODORO_SETTINGS, shortBreakColor: 'rosa' }).bgHex,
+    '#be185d',
+    'Short Break color must be customizable'
+  );
+  assert.strictEqual(
+    getPomodoroActiveTheme('longBreak', { ...DEFAULT_POMODORO_SETTINGS, longBreakColor: 'blu_scuro' }).bgHex,
+    '#1e3a5f',
+    'Long Break color must be customizable'
+  );
+  assert.strictEqual(
+    resolveNextActivePomodoroTaskId(
+      [
+        { id: 't1', title: 'Task 1', completedPomos: 1, targetPomos: 1, completed: true },
+        { id: 't2', title: 'Task 2', completedPomos: 0, targetPomos: 2, completed: false }
+      ],
+      't1'
+    ),
+    't2',
+    'Completing active task must advance selection to the next uncompleted task'
+  );
+
+  // 17c: Header branding color matching mode, no header settings icon, and session timer persistence
+  const focusHeaderHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'pomodoro',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 0,
+      pendingTodosCount: 0,
+      pomodoroMode: 'pomodoro',
+      pomodoroSettings: DEFAULT_POMODORO_SETTINGS,
+      onBackFromPomodoro: () => {}
+    })
+  );
+  assert.ok(focusHeaderHtml.includes('background-color:#8f2424'), 'UniHub logo badge and SCAN button must use dark red in Pomodoro focus view');
+  assert.ok(focusHeaderHtml.includes('color:#8f2424'), 'UniHub text must match dark red in Pomodoro focus view');
+  assert.ok(!focusHeaderHtml.includes('data-testid="pomodoro-settings-button"'), 'Settings button must live in PomodoroView tasks toolbar, not top header');
+
+  const breakHeaderBrandHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'pomodoro',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 0,
+      pendingTodosCount: 0,
+      pomodoroMode: 'shortBreak',
+      pomodoroSettings: DEFAULT_POMODORO_SETTINGS,
+      onBackFromPomodoro: () => {}
+    })
+  );
+  assert.ok(breakHeaderBrandHtml.includes('background-color:#2c7da0'), 'UniHub logo badge and SCAN button must switch to break light blue during pause');
+
+  const pausedSessionHeaderHtml = ReactDOMServer.renderToString(
+    React.createElement(UniHubHeader, {
+      activeScreen: 'calendar',
+      setActiveScreen: () => {},
+      onScanRequest: () => {},
+      isScanning: false,
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      onOpenSources: () => {},
+      unreadNotificationsCount: 0,
+      pendingTodosCount: 0,
+      pomodoroMode: 'shortBreak',
+      pomodoroSessionActive: true,
+      pomodoroState: { isRunning: false, remainingSeconds: 300, totalSeconds: 300 },
+      onOpenPomodoroView: () => {}
+    })
+  );
+  assert.ok(
+    pausedSessionHeaderHtml.includes('data-testid="pomodoro-progress"'),
+    'Break timer pill must remain visible at top when waiting between phases (pomodoroSessionActive=true)'
+  );
+
+  // 17d: PomodoroView Italian UI, inside-card active task, animated bg while running, trash dropdown, settings modal
+  const runningLongBreakHtml = ReactDOMServer.renderToString(
+    React.createElement(PomodoroView, {
+      mode: 'longBreak',
+      pomodoroState: { isRunning: true, remainingSeconds: 900, totalSeconds: 900 },
+      settings: DEFAULT_POMODORO_SETTINGS,
+      tasks: [{ id: 't1', title: 'Ripasso Algoritmi', completedPomos: 1, targetPomos: 2, completed: false }],
+      activeTaskId: 't1',
+      todos: [],
+      isSettingsOpen: true,
+      onCloseSettings: () => {},
+      onSwitchMode: () => {},
+      onToggleStartPause: () => {},
+      onResetTimer: () => {},
+      onSkipPhase: () => {},
+      onUpdateSettings: () => {},
+      onSelectActiveTask: () => {},
+      onToggleTaskComplete: () => {},
+      onAddTask: () => {},
+      onUpdateTask: () => {},
+      onDeleteTask: () => {},
+      onClearFinishedTasks: () => {},
+      onClearAllTasks: () => {}
+    })
+  );
+  assert.ok(runningLongBreakHtml.includes('data-pomodoro-color="#3aa174"'), 'Long Break must render light green background');
+  assert.ok(runningLongBreakHtml.includes('data-testid="pomodoro-animated-bg"'), 'Running timer must render subtle animated background');
+  assert.ok(runningLongBreakHtml.includes('data-testid="pomodoro-active-task-in-card"'), 'Active task #n + name must be rendered inside timer card');
+  assert.ok(runningLongBreakHtml.includes('Attività') && runningLongBreakHtml.includes('Aggiungi attività'));
+  assert.ok(runningLongBreakHtml.includes('Fine prevista:') && runningLongBreakHtml.includes('Pomodori:'));
+  assert.ok(runningLongBreakHtml.includes('Short Break') && runningLongBreakHtml.includes('Long Break'));
+  assert.ok(
+    runningLongBreakHtml.includes('data-testid="pomodoro-clear-completed-btn"') &&
+      runningLongBreakHtml.includes('data-testid="pomodoro-clear-all-btn"') &&
+      runningLongBreakHtml.includes('Elimina completate') &&
+      runningLongBreakHtml.includes('Elimina tutte'),
+    'Trash menu must include Elimina completate and Elimina tutte'
+  );
+  assert.ok(
+    !runningLongBreakHtml.includes('Act / Est') &&
+      !runningLongBreakHtml.includes('Add Note') &&
+      !runningLongBreakHtml.includes('Add Project'),
+    'PomodoroView must not copy Pomofocus Act/Est, Add Note or Add Project chrome'
+  );
+  assert.ok(runningLongBreakHtml.includes('data-testid="toggle-auto-complete-linked-todo"'), 'Settings modal must include auto-complete linked todo toggle');
+  assert.ok(runningLongBreakHtml.includes('data-testid="pomodoro-color-option-viola"'), 'Settings modal must include all 8 theme colors');
+  assert.ok(
+    runningLongBreakHtml.includes('data-testid="color-target-mode-pomodoro"') &&
+      runningLongBreakHtml.includes('data-testid="color-target-mode-shortBreak"') &&
+      runningLongBreakHtml.includes('data-testid="color-target-mode-longBreak"'),
+    'Color selector must support Pomodoro, Short Break, and Long Break'
+  );
+  assert.ok(
+    runningLongBreakHtml.includes('data-testid="pomodoro-settings-button"'),
+    'Settings icon button must sit inside Attività toolbar next to + and Trash'
+  );
+  const plusIdx = runningLongBreakHtml.indexOf('data-testid="pomodoro-import-todo-btn"');
+  const trashIdx = runningLongBreakHtml.indexOf('data-testid="pomodoro-tasks-trash-menu-btn"');
+  const settingsBtnIdx = runningLongBreakHtml.indexOf('data-testid="pomodoro-settings-button"');
+  assert.ok(plusIdx > 0 && trashIdx > plusIdx && settingsBtnIdx > trashIdx, 'Settings icon must be next to + and Trash');
+  assert.ok(runningLongBreakHtml.includes('hover:-translate-y-0.5'), 'Task cards must include hover lift animation');
+  assert.ok(
+    runningLongBreakHtml.includes('data-testid="settings-section-timer"') &&
+      runningLongBreakHtml.includes('data-testid="settings-section-colors"') &&
+      runningLongBreakHtml.includes('data-testid="settings-section-tasks"') &&
+      runningLongBreakHtml.includes('text-slate-700'),
+    'Settings headers TIMER, TEMA COLORE, and ATTIVITÀ must use uniform dark gray styling'
+  );
+  assert.ok(
+    runningLongBreakHtml.includes('background-color:#3aa174'),
+    'Checked switches in Settings must highlight using the current page theme color'
+  );
+
+  const redFocusSettingsHtml = ReactDOMServer.renderToString(
+    React.createElement(PomodoroView, {
+      mode: 'pomodoro',
+      pomodoroState: { isRunning: false, remainingSeconds: 1500, totalSeconds: 1500 },
+      settings: { ...DEFAULT_POMODORO_SETTINGS, themeColor: 'rosso', autoCheckTasks: true },
+      tasks: [
+        { id: 't1', title: 'Done Task', completedPomos: 1, targetPomos: 1, completed: true },
+        { id: 't2', title: 'Next Unfinished Task', completedPomos: 0, targetPomos: 2, completed: false }
+      ],
+      activeTaskId: 't1',
+      todos: [],
+      isSettingsOpen: true,
+      onCloseSettings: () => {},
+      onSwitchMode: () => {},
+      onToggleStartPause: () => {},
+      onResetTimer: () => {},
+      onSkipPhase: () => {},
+      onUpdateSettings: () => {},
+      onSelectActiveTask: () => {},
+      onToggleTaskComplete: () => {},
+      onAddTask: () => {},
+      onUpdateTask: () => {},
+      onDeleteTask: () => {},
+      onClearFinishedTasks: () => {},
+      onClearAllTasks: () => {}
+    })
+  );
+  assert.ok(
+    redFocusSettingsHtml.includes('Next Unfinished Task') &&
+      redFocusSettingsHtml.indexOf('Next Unfinished Task') < redFocusSettingsHtml.indexOf('pomodoro-task-card'),
+    'When active taskId points to a completed task, timer card must immediately show next uncompleted task'
+  );
+  assert.ok(
+    redFocusSettingsHtml.includes('aria-checked="true" style="background-color:#8f2424"'),
+    'Checked switches on red Pomodoro page must highlight in matching red (#8f2424)'
+  );
+
+  const panelSource = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  assert.ok(
+    panelSource.includes("if (pomodoroMode === 'pomodoro') {\n      updatedTasks = recordCompletedPomodoroOnActiveTask();") ||
+      panelSource.includes('recordCompletedPomodoroOnActiveTask()'),
+    'Force-stopping/skipping an active Pomodoro phase must record progress on active task'
+  );
+
+  // 17e: SourcesModal light header matching UniHub + icon-only 15m pill without "Auto-sync 15m"
+  const sourcesHtml = ReactDOMServer.renderToString(
+    React.createElement(SourcesModal, {
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      setSources: () => {},
+      onClose: () => {},
+      onImportIcsEvents: () => {},
+      geminiApiKey: '',
+      setGeminiApiKey: () => {}
+    })
+  );
+  assert.ok(!sourcesHtml.includes('Auto-sync 15m') && !sourcesHtml.includes('Auto-update ogni 15'), 'SourcesModal must drop Auto-sync 15m text');
+  assert.ok(sourcesHtml.includes('>15m<'), 'SourcesModal must retain compact icon + 15m indicator');
+  assert.ok(sourcesHtml.includes('bg-slate-50 border-b border-slate-200') && !sourcesHtml.includes('bg-slate-900 text-white px-3.5'), 'SourcesModal top bar must use UniHub light theme');
+
+  // 17f: SQLite DB persistence of pomodoro_tasks and pomodoro_settings linked to account
+  const schemaSql = fs.readFileSync('server/schema.sql', 'utf-8');
+  assert.ok(schemaSql.includes('pomodoro_tasks') && schemaSql.includes('pomodoro_settings'), 'server/schema.sql must define pomodoro_tasks table and pomodoro_settings column');
+  const pomoDb = new DatabaseManager(':memory:');
+  pomoDb.createUser({ id: 'u-pomo-1', username: 'pomo_tester', password_hash: 'h1' });
+  const savedPomoSync = pomoDb.syncUserData('u-pomo-1', {
+    pomodoroSettings: { ...DEFAULT_POMODORO_SETTINGS, themeColor: 'viola', pomodoroMinutes: 30 },
+    pomodoroTasks: [
+      { id: 'pt-db-1', title: 'Ripasso OS', linkedTodoId: 'td-9', completedPomos: 2, targetPomos: 4, completed: false }
+    ]
+  });
+  assert.strictEqual(savedPomoSync.pomodoroTasks.length, 1);
+  assert.strictEqual(savedPomoSync.pomodoroTasks[0].title, 'Ripasso OS');
+  assert.strictEqual(savedPomoSync.pomodoroTasks[0].completedPomos, 2);
+  assert.strictEqual(savedPomoSync.pomodoroTasks[0].targetPomos, 4);
+  assert.strictEqual(savedPomoSync.pomodoroSettings?.themeColor, 'viola');
+  assert.strictEqual(savedPomoSync.pomodoroSettings?.pomodoroMinutes, 30);
+
+  console.log('  ✓ Test 17 passed: All new Pomodoro, Calendar sticky bar, SourcesModal & DB persistence assertions verified.');
 }
 
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

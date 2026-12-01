@@ -318,6 +318,37 @@ export function formatIsoToItalianDate(iso?: string | null): string {
 }
 
 /**
+ * Formats a Date (or ISO string) to "GG/MM/AA" with slashes (e.g. "13/04/26")
+ */
+export function formatItalianSlashDate(input?: Date | string | null): string {
+  const d = input ? (input instanceof Date ? input : new Date(input)) : new Date();
+  if (isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const aa = String(d.getFullYear()).slice(-2);
+  return `${dd}/${mm}/${aa}`;
+}
+
+/**
+ * Auto-formats typed digits into GG/MM/AA by inserting '/' after every 2 digits.
+ * Handles backspace cleanly when the user deletes a slash.
+ */
+export function autoFormatItalianDateSlashInput(nextValue: string, prevValue: string = ''): string {
+  // Se l'utente sta cancellando proprio lo slash finale (es. "13/" -> "13"), lascia cancellare
+  if (prevValue.length === nextValue.length + 1 && prevValue.endsWith('/') && !nextValue.endsWith('/')) {
+    return nextValue;
+  }
+
+  const digits = nextValue.replace(/\D/g, '').slice(0, 6);
+  if (digits.length === 0) return '';
+  if (digits.length < 2) return digits;
+  if (digits.length === 2) return `${digits}/`;
+  if (digits.length < 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  if (digits.length === 4) return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 6)}`;
+}
+
+/**
  * Formats an ISO string to compact Italian input format "GG-MM-AA, HH:mm" (e.g. "05-11-26, 15:00")
  */
 export function formatIsoToItalianDateTime(iso?: string | null): string {

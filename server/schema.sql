@@ -20,11 +20,12 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     expires_at TEXT NOT NULL
 );
 
--- 3. Preferenze Utente (Modalità di visualizzazione e Gemini API Key)
+-- 3. Preferenze Utente (Modalità di visualizzazione, Gemini API Key e impostazioni Pomodoro)
 CREATE TABLE IF NOT EXISTS user_preferences (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     layout_mode TEXT NOT NULL DEFAULT 'sidebar' CHECK(layout_mode IN ('sidebar', 'floating', 'popup')),
     gemini_api_key TEXT,
+    pomodoro_settings TEXT,
     updated_at TEXT NOT NULL
 );
 
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS calendar_events (
     description TEXT,
     all_day INTEGER NOT NULL DEFAULT 0,
     synced_with_google INTEGER NOT NULL DEFAULT 0,
+    recurrence_group_id TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, id)
@@ -89,8 +91,22 @@ CREATE TABLE IF NOT EXISTS clipboard_snippets (
     PRIMARY KEY (user_id, id)
 );
 
+-- 8. Attività Pomodoro Sincronizzate
+CREATE TABLE IF NOT EXISTS pomodoro_tasks (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    linked_todo_id TEXT,
+    completed_pomos INTEGER NOT NULL DEFAULT 0,
+    target_pomos INTEGER NOT NULL DEFAULT 1,
+    completed INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, id)
+);
+
 -- Indici per ottimizzare interrogazioni e join
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_events_user_date ON calendar_events(user_id, start_date);
 CREATE INDEX IF NOT EXISTS idx_todos_user_due ON todo_items(user_id, due_date);
 CREATE INDEX IF NOT EXISTS idx_snippets_user_copied ON clipboard_snippets(user_id, copied_at);
+CREATE INDEX IF NOT EXISTS idx_pomodoro_user ON pomodoro_tasks(user_id, updated_at);

@@ -9,12 +9,15 @@ import {
   ExternalLink,
   PanelRight,
   MoreVertical,
-  Database
+  User
 } from 'lucide-react';
 import { CalendarSourceState } from '../../types';
 import {
   POMODORO_DEFAULT_SECONDS,
+  DEFAULT_POMODORO_SETTINGS,
   type PomodoroState,
+  type PomodoroMode,
+  type PomodoroSettings,
   createInitialPomodoroState,
   startPomodoro,
   stopPomodoro,
@@ -22,12 +25,17 @@ import {
   tickPomodoro,
   pomodoroReducer,
   formatPomodoroTime,
-  getPomodoroProgress
+  getPomodoroProgress,
+  getPomodoroActiveTheme,
+  isBreakMode
 } from '../../utils/pomodoro';
 
 export {
   POMODORO_DEFAULT_SECONDS,
+  DEFAULT_POMODORO_SETTINGS,
   type PomodoroState,
+  type PomodoroMode,
+  type PomodoroSettings,
   createInitialPomodoroState,
   startPomodoro,
   stopPomodoro,
@@ -35,10 +43,12 @@ export {
   tickPomodoro,
   pomodoroReducer,
   formatPomodoroTime,
-  getPomodoroProgress
+  getPomodoroProgress,
+  getPomodoroActiveTheme,
+  isBreakMode
 };
 
-export type ExtensionView = 'calendar' | 'todos' | 'clipboard' | 'notifications';
+export type ExtensionView = 'calendar' | 'todos' | 'clipboard' | 'notifications' | 'pomodoro';
 
 interface UniHubHeaderProps {
   activeScreen: ExtensionView;
@@ -54,7 +64,12 @@ interface UniHubHeaderProps {
   isPopup?: boolean;
   pomodoroState?: PomodoroState;
   initialPomodoroState?: PomodoroState;
+  pomodoroMode?: PomodoroMode;
+  pomodoroSettings?: PomodoroSettings;
+  pomodoroSessionActive?: boolean;
   onTogglePomodoro?: () => void;
+  onOpenPomodoroView?: () => void;
+  onBackFromPomodoro?: () => void;
   onOpenAuth?: () => void;
   isLoggedIn?: boolean;
 }
@@ -73,7 +88,12 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
   isPopup = false,
   pomodoroState,
   initialPomodoroState,
+  pomodoroMode = 'pomodoro',
+  pomodoroSettings = DEFAULT_POMODORO_SETTINGS,
+  pomodoroSessionActive = false,
   onTogglePomodoro,
+  onOpenPomodoroView,
+  onBackFromPomodoro,
   onOpenAuth,
   isLoggedIn = false
 }) => {
@@ -103,12 +123,32 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
     activePomodoro.remainingSeconds,
     activePomodoro.totalSeconds
   );
+  const isPomodoroView = activeScreen === 'pomodoro';
+  const inBreak = isBreakMode(pomodoroMode);
+  const activeTheme = getPomodoroActiveTheme(pomodoroMode, pomodoroSettings);
+  const showMiniTimer = (activePomodoro.isRunning || pomodoroSessionActive) && !isPomodoroView;
 
   const handleTogglePomodoro = () => {
     onTogglePomodoro?.();
     if (pomodoroState === undefined) {
       dispatchPomodoro({ type: 'TOGGLE' });
     }
+  };
+
+  const handlePomodoroActionClick = () => {
+    if (isPomodoroView) {
+      if (onBackFromPomodoro) {
+        onBackFromPomodoro();
+      } else {
+        setActiveScreen('calendar');
+      }
+      return;
+    }
+    if (onOpenPomodoroView) {
+      onOpenPomodoroView();
+      return;
+    }
+    handleTogglePomodoro();
   };
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
@@ -125,17 +165,27 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
 
   return (
     <div className="bg-white border-b border-slate-200 px-2.5 sm:px-3 py-2 select-none space-y-2">
-      {/* Top row: Brand, Centered Pomodoro Progress (when running), & Right Actions */}
+      {/* Top row: Brand, Centered Pomodoro Progress (when active), & Right Actions */}
       <div className="flex items-center justify-between gap-1 sm:gap-1.5 min-w-0">
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="w-6 h-6 rounded-lg bg-blue-700 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+          <div
+            data-testid="unihub-logo-badge"
+            style={isPomodoroView ? { backgroundColor: activeTheme.bgHex } : undefined}
+            className="w-6 h-6 rounded-lg bg-blue-700 text-white flex items-center justify-center font-bold text-xs shadow-xs transition-colors"
+          >
             U
           </div>
-          <span className="font-bold text-slate-900 text-xs tracking-tight">UniHub</span>
+          <span
+            data-testid="unihub-logo-text"
+            style={isPomodoroView ? { color: activeTheme.bgHex } : undefined}
+            className="font-bold text-slate-900 text-xs tracking-tight transition-colors"
+          >
+            UniHub
+          </span>
         </div>
 
-        {/* Centered Pomodoro Progress (only visible while running) */}
-        {activePomodoro.isRunning && (
+        {/* Centered Pomodoro Progress (visible while running or active break/focus transition outside Pomodoro view) */}
+        {showMiniTimer && (
           <div
             data-testid="pomodoro-progress"
             role="timer"
@@ -143,8 +193,15 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
             aria-label={`Timer Pomodoro: ${formattedPomodoroTime}`}
             className="flex-1 min-w-0 flex items-center justify-center"
           >
-            <div className="w-full max-w-[68px] sm:max-w-[76px] bg-rose-50 border border-rose-200 rounded-lg px-1.5 py-0.5 flex flex-col items-center gap-0.5">
-              <span className="text-[11px] font-bold font-mono tabular-nums text-rose-700 leading-none whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() => onOpenPomodoroView?.()}
+              title={inBreak ? 'Pausa in corso - apri timer Pomodoro' : 'Focus in corso - apri timer Pomodoro'}
+              className={`w-full max-w-[68px] sm:max-w-[76px] border rounded-lg px-1.5 py-0.5 flex flex-col items-center gap-0.5 transition-colors cursor-pointer ${activeTheme.pillBgClass} ${activeTheme.pillBorderClass}`}
+            >
+              <span
+                className={`text-[11px] font-bold font-mono tabular-nums leading-none whitespace-nowrap ${activeTheme.pillTextClass}`}
+              >
                 {formattedPomodoroTime}
               </span>
               <div
@@ -153,33 +210,95 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
                 aria-valuemax={100}
                 aria-valuenow={progressPercent}
                 aria-label="Progresso timer Pomodoro"
-                className="w-full h-1 bg-rose-200 rounded-full overflow-hidden"
+                className="w-full h-1 bg-black/10 rounded-full overflow-hidden"
               >
                 <div
-                  className="h-full bg-rose-600 rounded-full transition-all duration-300"
+                  className={`h-full rounded-full transition-all duration-300 ${activeTheme.pillBarClass}`}
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
-            </div>
+            </button>
           </div>
         )}
 
-        {/* Action icons: SCAN + Notifiche + Menu altro + Pomodoro */}
+        {/* Action icons: SCAN + Pomodoro(/Calendar) + Notifiche + [Pomodoro Settings] + Menu azioni */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* 1. Compact Accessible AI Scan Button */}
           <button
             type="button"
+            data-testid="header-scan-button"
             onClick={onScanRequest}
             disabled={isScanning}
             aria-label="Scansiona pagina corrente per scadenze"
             title="Scansiona pagina corrente per scadenze"
-            className="bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white font-bold text-[11px] py-1 px-2 rounded-lg flex items-center gap-1 shadow-xs transition-all disabled:opacity-60 tracking-wider"
+            style={isPomodoroView ? { backgroundColor: activeTheme.bgHex } : undefined}
+            className="bg-blue-700 hover:brightness-95 active:brightness-90 text-white font-bold text-[11px] py-1 px-2 rounded-lg flex items-center gap-1 shadow-xs transition-all disabled:opacity-60 tracking-wider"
           >
-            <Sparkles size={13} className={`text-blue-100 ${isScanning ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <Sparkles size={13} className={`text-white/90 ${isScanning ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{isScanning ? 'SCAN...' : 'SCAN'}</span>
           </button>
 
-          {/* 2. Dedicated Notifications Bell Icon */}
+          {/* 2. Pomodoro View / Back-to-Calendar Toggle Button */}
+          {isPomodoroView ? (
+            <button
+              type="button"
+              data-testid="pomodoro-back-calendar-button"
+              onClick={handlePomodoroActionClick}
+              aria-label="Torna al calendario"
+              title="Torna al calendario"
+              style={{ color: activeTheme.bgHex, borderColor: `${activeTheme.bgHex}55` }}
+              className="w-7 h-7 rounded-full border bg-slate-50 hover:bg-slate-100 flex items-center justify-center shrink-0 transition-all cursor-pointer"
+            >
+              <Calendar size={14} aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="pomodoro-tomato-button"
+              onClick={handlePomodoroActionClick}
+              aria-label={
+                onOpenPomodoroView
+                  ? 'Apri vista Pomodoro'
+                  : activePomodoro.isRunning
+                    ? 'Ferma timer Pomodoro'
+                    : 'Avvia timer Pomodoro'
+              }
+              title={
+                onOpenPomodoroView
+                  ? 'Apri Timer Pomodoro'
+                  : activePomodoro.isRunning
+                    ? 'Ferma timer Pomodoro'
+                    : 'Avvia timer Pomodoro'
+              }
+              aria-pressed={activePomodoro.isRunning || pomodoroSessionActive}
+              style={
+                activePomodoro.isRunning || pomodoroSessionActive
+                  ? { backgroundColor: activeTheme.bgHex, borderColor: activeTheme.bgHex }
+                  : undefined
+              }
+              className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                activePomodoro.isRunning || pomodoroSessionActive
+                  ? 'text-white shadow-xs ring-2 ring-slate-200'
+                  : 'bg-slate-50 hover:bg-rose-50 text-rose-600 border-slate-300 hover:border-rose-300'
+              }`}
+            >
+              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
+                <path
+                  d="M12 6.5c-4.4 0-7.5 2.9-7.5 7 0 4.2 3.1 7.2 7.5 7.2s7.5-3 7.5-7.2c0-4.1-3.1-7-7.5-7z"
+                  fill={activePomodoro.isRunning || pomodoroSessionActive ? 'currentColor' : '#e11d48'}
+                />
+                <path
+                  d="M12 6.5c0-1.6.6-2.7 1.6-3.5M12 6.8c-1.4-1.3-3.1-1.5-4.3-.9 1.2.9 2.3 1.3 4.3 1.3zm0 0c1.4-1.3 3.1-1.5 4.3-.9-1.2.9-2.3 1.3-4.3 1.3z"
+                  stroke={activePomodoro.isRunning || pomodoroSessionActive ? '#bbf7d0' : '#15803d'}
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
+
+          {/* 3. Dedicated Notifications Bell Icon */}
           <button
             type="button"
             onClick={() => setActiveScreen(activeScreen === 'notifications' ? 'calendar' : 'notifications')}
@@ -206,7 +325,7 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
             )}
           </button>
 
-          {/* 3. Menu altro: Sorgenti calendario & Cambio vista */}
+          {/* 4. Menu azioni: Account, Collegamenti & Cambio vista */}
           <details className="relative">
             <summary
               className="list-none p-1.5 text-slate-700 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors flex items-center justify-center cursor-pointer select-none"
@@ -216,20 +335,42 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
               <MoreVertical size={15} aria-hidden="true" />
             </summary>
             <div className="absolute right-0 top-full mt-1.5 w-52 max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 space-y-1 font-medium text-xs">
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  data-testid="header-open-auth-btn"
+                  onClick={(e) => {
+                    const details = (e.target as HTMLElement).closest('details');
+                    if (details) details.removeAttribute('open');
+                    onOpenAuth();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-800 hover:bg-slate-100 rounded-lg transition-colors text-left"
+                  title="Account e Sincronizzazione"
+                  aria-label="Account"
+                >
+                  <User size={14} className="text-slate-600 shrink-0" aria-hidden="true" />
+                  <span className="flex-1 truncate">Account</span>
+                  {isLoggedIn && (
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Account connesso" />
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
+                data-testid="header-open-links-btn"
                 onClick={(e) => {
                   const details = (e.target as HTMLElement).closest('details');
                   if (details) details.removeAttribute('open');
                   onOpenSources();
                 }}
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-slate-800 hover:bg-slate-100 rounded-lg transition-colors text-left"
-                title="Impostazioni sorgenti (Google Calendar, iCal Teams)"
-                aria-label="Impostazioni sorgenti"
+                title="Collegamenti (Google Calendar, iCal Teams)"
+                aria-label="Collegamenti"
               >
                 <div className="flex items-center gap-2">
                   <Settings size={14} className="text-slate-600 shrink-0" aria-hidden="true" />
-                  <span>Sorgenti calendario</span>
+                  <span>Collegamenti</span>
                 </div>
                 <span className="flex items-center gap-1" aria-hidden="true">
                   <span
@@ -244,27 +385,6 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
                   />
                 </span>
               </button>
-
-              {onOpenAuth && (
-                <button
-                  type="button"
-                  data-testid="header-open-auth-btn"
-                  onClick={(e) => {
-                    const details = (e.target as HTMLElement).closest('details');
-                    if (details) details.removeAttribute('open');
-                    onOpenAuth();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-800 hover:bg-slate-100 rounded-lg transition-colors text-left"
-                  title="Account e Sincronizzazione Database"
-                  aria-label="Account e Sincronizzazione"
-                >
-                  <Database size={14} className="text-slate-600 shrink-0" aria-hidden="true" />
-                  <span className="flex-1 truncate">Account & Sync</span>
-                  {isLoggedIn && (
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Account connesso" />
-                  )}
-                </button>
-              )}
 
               {onTogglePopout && (
                 <button
@@ -288,44 +408,16 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
               )}
             </div>
           </details>
-
-          {/* 4. Circular Pomodoro Timer Toggle Button */}
-          <button
-            type="button"
-            data-testid="pomodoro-tomato-button"
-            onClick={handleTogglePomodoro}
-            aria-label={activePomodoro.isRunning ? 'Ferma timer Pomodoro' : 'Avvia timer Pomodoro'}
-            title={activePomodoro.isRunning ? 'Ferma timer Pomodoro' : 'Avvia timer Pomodoro'}
-            aria-pressed={activePomodoro.isRunning}
-            className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
-              activePomodoro.isRunning
-                ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-xs ring-2 ring-rose-200'
-                : 'bg-slate-50 hover:bg-rose-50 text-rose-600 border-slate-300 hover:border-rose-300'
-            }`}
-          >
-            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
-              <path
-                d="M12 6.5c-4.4 0-7.5 2.9-7.5 7 0 4.2 3.1 7.2 7.5 7.2s7.5-3 7.5-7.2c0-4.1-3.1-7-7.5-7z"
-                fill={activePomodoro.isRunning ? 'currentColor' : '#e11d48'}
-              />
-              <path
-                d="M12 6.5c0-1.6.6-2.7 1.6-3.5M12 6.8c-1.4-1.3-3.1-1.5-4.3-.9 1.2.9 2.3 1.3 4.3 1.3zm0 0c1.4-1.3 3.1-1.5 4.3-.9-1.2.9-2.3 1.3-4.3 1.3z"
-                stroke={activePomodoro.isRunning ? '#bbf7d0' : '#15803d'}
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
         </div>
       </div>
 
       {/* 3-Tab Icon-Only Compact Navigation (Calendario, To-Do, Clipboard) */}
-      <div
-        role="tablist"
-        aria-label="Navigazione principale"
-        className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200"
-      >
+      {!isPomodoroView && (
+        <div
+          role="tablist"
+          aria-label="Navigazione principale"
+          className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200"
+        >
         <button
           ref={(el) => {
             tabRefs.current[0] = el;
@@ -391,6 +483,7 @@ export const UniHubHeader: React.FC<UniHubHeaderProps> = ({
           <ClipboardList size={15} aria-hidden="true" />
         </button>
       </div>
+      )}
     </div>
   );
 };

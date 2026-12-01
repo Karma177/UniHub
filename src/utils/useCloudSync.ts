@@ -5,6 +5,7 @@ import {
   ClipboardSnippet,
   CalendarSourceState
 } from '../types';
+import { PomodoroSettings, PomodoroTask } from './pomodoro';
 import { getAuthToken, fetchRemoteSync, pushRemoteSync } from './apiClient';
 
 export const CLOUD_SYNC_INTERVAL_MS = 5 * 60 * 1000; // 5 minuti
@@ -16,11 +17,15 @@ interface UseAutoCloudSyncParams {
   snippets: ClipboardSnippet[];
   sources: CalendarSourceState;
   geminiApiKey: string;
+  pomodoroTasks?: PomodoroTask[];
+  pomodoroSettings?: PomodoroSettings;
   setEvents: React.Dispatch<React.SetStateAction<CalendarEvent[]>>;
   setTodos: React.Dispatch<React.SetStateAction<TodoItem[]>>;
   setSnippets: React.Dispatch<React.SetStateAction<ClipboardSnippet[]>>;
   setSources: React.Dispatch<React.SetStateAction<CalendarSourceState>>;
   setGeminiApiKey: React.Dispatch<React.SetStateAction<string>>;
+  setPomodoroTasks?: React.Dispatch<React.SetStateAction<PomodoroTask[]>>;
+  setPomodoroSettings?: React.Dispatch<React.SetStateAction<PomodoroSettings>>;
 }
 
 function buildSyncSignature(
@@ -28,12 +33,16 @@ function buildSyncSignature(
   todos: TodoItem[],
   snippets: ClipboardSnippet[],
   sources: CalendarSourceState,
-  geminiApiKey: string
+  geminiApiKey: string,
+  pomodoroTasks?: PomodoroTask[],
+  pomodoroSettings?: PomodoroSettings
 ): string {
   return JSON.stringify({
     events,
     todos,
     snippets,
+    pomodoroTasks: pomodoroTasks || [],
+    pomodoroSettings: pomodoroSettings || null,
     geminiApiKey: geminiApiKey || null,
     sources: {
       googleConnected: Boolean(sources.googleConnected),
@@ -58,16 +67,36 @@ export function useAutoCloudSync({
   snippets,
   sources,
   geminiApiKey,
+  pomodoroTasks,
+  pomodoroSettings,
   setEvents,
   setTodos,
   setSnippets,
   setSources,
-  setGeminiApiKey
+  setGeminiApiKey,
+  setPomodoroTasks,
+  setPomodoroSettings
 }: UseAutoCloudSyncParams): void {
   const initialRemoteDoneRef = useRef(false);
   const lastSyncedSignatureRef = useRef<string | null>(null);
-  const latestStateRef = useRef({ events, todos, snippets, sources, geminiApiKey });
-  latestStateRef.current = { events, todos, snippets, sources, geminiApiKey };
+  const latestStateRef = useRef({
+    events,
+    todos,
+    snippets,
+    sources,
+    geminiApiKey,
+    pomodoroTasks,
+    pomodoroSettings
+  });
+  latestStateRef.current = {
+    events,
+    todos,
+    snippets,
+    sources,
+    geminiApiKey,
+    pomodoroTasks,
+    pomodoroSettings
+  };
 
   const applyRemoteSnapshot = (remote: any, active: boolean) => {
     if (!remote || !active) return;
@@ -77,6 +106,8 @@ export function useAutoCloudSync({
     let nextSnippets = cur.snippets;
     let nextKey = cur.geminiApiKey;
     let nextSources = cur.sources;
+    let nextPomodoroTasks = cur.pomodoroTasks;
+    let nextPomodoroSettings = cur.pomodoroSettings;
 
     if (Array.isArray(remote.events) && (remote.events.length > 0 || remote.syncedAt)) {
       if (remote.events.length > 0 || initialRemoteDoneRef.current) {
@@ -91,6 +122,14 @@ export function useAutoCloudSync({
     if (Array.isArray(remote.snippets) && (remote.snippets.length > 0 || initialRemoteDoneRef.current)) {
       nextSnippets = remote.snippets;
       setSnippets(remote.snippets);
+    }
+    if (setPomodoroTasks && Array.isArray(remote.pomodoroTasks) && (remote.pomodoroTasks.length > 0 || initialRemoteDoneRef.current)) {
+      nextPomodoroTasks = remote.pomodoroTasks;
+      setPomodoroTasks(remote.pomodoroTasks);
+    }
+    if (setPomodoroSettings && remote.pomodoroSettings) {
+      nextPomodoroSettings = { ...(cur.pomodoroSettings || {}), ...remote.pomodoroSettings };
+      setPomodoroSettings(nextPomodoroSettings as PomodoroSettings);
     }
     if (remote.preferences?.gemini_api_key) {
       nextKey = remote.preferences.gemini_api_key;
@@ -113,7 +152,9 @@ export function useAutoCloudSync({
       nextTodos,
       nextSnippets,
       nextSources,
-      nextKey
+      nextKey,
+      nextPomodoroTasks,
+      nextPomodoroSettings
     );
   };
 
@@ -151,17 +192,21 @@ export function useAutoCloudSync({
           cur.todos,
           cur.snippets,
           cur.sources,
-          cur.geminiApiKey
+          cur.geminiApiKey,
+          cur.pomodoroTasks,
+          cur.pomodoroSettings
         );
 
         // Se ci sono modifiche locali non ancora inviate, salva prima nel DB; altrimenti aggiorna dal DB
         if (lastSyncedSignatureRef.current !== null && lastSyncedSignatureRef.current !== currentSignature) {
           await pushRemoteSync({
             preferences: { gemini_api_key: cur.geminiApiKey || null },
+            pomodoroSettings: cur.pomodoroSettings,
             authTokens: cur.sources,
             events: cur.events,
             todos: cur.todos,
-            snippets: cur.snippets
+            snippets: cur.snippets,
+            pomodoroTasks: cur.pomodoroTasks
           });
           lastSyncedSignatureRef.current = currentSignature;
         } else {
@@ -188,7 +233,15 @@ export function useAutoCloudSync({
   useEffect(() => {
     if (!isLocalReady || !initialRemoteDoneRef.current) return;
 
-    const currentSignature = buildSyncSignature(events, todos, snippets, sources, geminiApiKey);
+    const currentSignature = buildSyncSignature(
+      events,
+      todos,
+      snippets,
+      sources,
+      geminiApiKey,
+      pomodoroTasks,
+      pomodoroSettings
+    );
     if (lastSyncedSignatureRef.current === currentSignature) return;
 
     const timer = window.setTimeout(async () => {
@@ -200,10 +253,12 @@ export function useAutoCloudSync({
           preferences: {
             gemini_api_key: geminiApiKey || null
           },
+          pomodoroSettings,
           authTokens: sources,
           events,
           todos,
-          snippets
+          snippets,
+          pomodoroTasks
         });
         lastSyncedSignatureRef.current = currentSignature;
       } catch (err) {
@@ -214,5 +269,5 @@ export function useAutoCloudSync({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [isLocalReady, events, todos, snippets, sources, geminiApiKey]);
+  }, [isLocalReady, events, todos, snippets, sources, geminiApiKey, pomodoroTasks, pomodoroSettings]);
 }

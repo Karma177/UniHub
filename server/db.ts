@@ -20,6 +20,18 @@ export interface DbUserPreferences {
   user_id: string;
   layout_mode: 'sidebar' | 'floating' | 'popup';
   gemini_api_key: string | null;
+  pomodoro_settings?: string | null;
+  updated_at: string;
+}
+
+export interface DbPomodoroTask {
+  id: string;
+  user_id: string;
+  title: string;
+  linked_todo_id: string | null;
+  completed_pomos: number;
+  target_pomos: number;
+  completed: number;
   updated_at: string;
 }
 
@@ -97,10 +109,17 @@ export class DatabaseManager {
     if (fs.existsSync(schemaPath)) {
       const sql = fs.readFileSync(schemaPath, 'utf-8');
       this.db.exec(sql);
-      // Migrazione sicura per database esistenti privi della colonna course in calendar_events
+      // Migrazione sicura per database esistenti privi di course / recurrence_group_id in calendar_events
       const cols = this.db.prepare('PRAGMA table_info(calendar_events)').all() as Array<{ name: string }>;
       if (!cols.some(c => c.name === 'course')) {
         this.db.exec('ALTER TABLE calendar_events ADD COLUMN course TEXT');
+      }
+      if (!cols.some(c => c.name === 'recurrence_group_id')) {
+        this.db.exec('ALTER TABLE calendar_events ADD COLUMN recurrence_group_id TEXT');
+      }
+      const prefCols = this.db.prepare('PRAGMA table_info(user_preferences)').all() as Array<{ name: string }>;
+      if (!prefCols.some(c => c.name === 'pomodoro_settings')) {
+        this.db.exec('ALTER TABLE user_preferences ADD COLUMN pomodoro_settings TEXT');
       }
     } else {
       throw new Error(`Schema file non trovato in: ${schemaPath}`);
@@ -252,20 +271,25 @@ export class DatabaseManager {
     return (stmt.all(userId)[0] as unknown as DbUserPreferences) || null;
   }
 
-  upsertPreferences(userId: string, prefs: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null }): DbUserPreferences {
+  upsertPreferences(userId: string, prefs: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null; pomodoro_settings?: string | null }): DbUserPreferences {
     const now = new Date().toISOString();
     const current = this.getPreferences(userId);
     const layoutMode = prefs.layout_mode !== undefined ? prefs.layout_mode : (current?.layout_mode || 'sidebar');
     const apiKey = prefs.gemini_api_key !== undefined ? prefs.gemini_api_key : (current?.gemini_api_key || null);
+    const pomodoroSettingsJson =
+      prefs.pomodoro_settings !== undefined
+        ? prefs.pomodoro_settings
+        : (current?.pomodoro_settings ?? null);
 
     this.db.prepare(`
-      INSERT INTO user_preferences (user_id, layout_mode, gemini_api_key, updated_at)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO user_preferences (user_id, layout_mode, gemini_api_key, pomodoro_settings, updated_at)
+      VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         layout_mode = excluded.layout_mode,
         gemini_api_key = excluded.gemini_api_key,
+        pomodoro_settings = excluded.pomodoro_settings,
         updated_at = excluded.updated_at
-    `).run(userId, layoutMode, apiKey, now);
+    `).run(userId, layoutMode, apiKey, pomodoroSettingsJson, now);
 
     return this.getPreferences(userId)!;
   }
@@ -312,9 +336,20 @@ export class DatabaseManager {
     const events = this.db.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY start_date ASC').all(userId) as unknown as DbCalendarEvent[];
     const todos = this.db.prepare('SELECT * FROM todo_items WHERE user_id = ? ORDER BY created_at DESC').all(userId) as unknown as DbTodoItem[];
     const snippets = this.db.prepare('SELECT * FROM clipboard_snippets WHERE user_id = ? ORDER BY copied_at DESC').all(userId) as unknown as DbClipboardSnippet[];
+    const pomodoroTasks = this.db.prepare('SELECT * FROM pomodoro_tasks WHERE user_id = ? ORDER BY updated_at ASC').all(userId) as unknown as DbPomodoroTask[];
+
+    let parsedPomodoroSettings: any = null;
+    if (preferences?.pomodoro_settings) {
+      try {
+        parsedPomodoroSettings = JSON.parse(preferences.pomodoro_settings);
+      } catch {
+        parsedPomodoroSettings = null;
+      }
+    }
 
     return {
       preferences,
+      pomodoroSettings: parsedPomodoroSettings,
       authTokens: authTokens ? {
         ...authTokens,
         ics_feeds: JSON.parse(authTokens.ics_feeds_json || '[]')
@@ -334,7 +369,8 @@ export class DatabaseManager {
         description: e.description || undefined,
         allDay: Boolean(e.all_day),
         syncToGoogle: Boolean(e.synced_with_google),
-        syncedWithGoogle: Boolean(e.synced_with_google)
+        syncedWithGoogle: Boolean(e.synced_with_google),
+        recurrenceGroupId: (e as any).recurrence_group_id || undefined
       })),
       todos: todos.map(t => ({
         id: t.id,
@@ -358,12 +394,20 @@ export class DatabaseManager {
         createdAt: s.copied_at,
         copiedAt: s.copied_at
       })),
+      pomodoroTasks: pomodoroTasks.map(p => ({
+        id: p.id,
+        title: p.title,
+        linkedTodoId: p.linked_todo_id || undefined,
+        completedPomos: Number(p.completed_pomos || 0),
+        targetPomos: Math.max(1, Number(p.target_pomos || 1)),
+        completed: Boolean(p.completed)
+      })),
       syncedAt: new Date().toISOString()
     };
   }
 
   /** Rimuove dal DB i record dell'utente non più presenti nello snapshot inviato dal client. */
-  private deleteRemovedRows(table: 'calendar_events' | 'todo_items' | 'clipboard_snippets', userId: string, keepIds: Set<string>): void {
+  private deleteRemovedRows(table: 'calendar_events' | 'todo_items' | 'clipboard_snippets' | 'pomodoro_tasks', userId: string, keepIds: Set<string>): void {
     const existing = this.db.prepare(`SELECT id FROM ${table} WHERE user_id = ?`).all(userId) as Array<{ id: string }>;
     if (existing.length === 0) return;
     const delStmt = this.db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND id = ?`);
@@ -375,18 +419,26 @@ export class DatabaseManager {
   }
 
   syncUserData(userId: string, data: {
-    preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null };
+    preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null; pomodoro_settings?: string | null };
+    pomodoroSettings?: any;
     authTokens?: Partial<Omit<DbUserAuthTokens, 'user_id' | 'updated_at'>>;
     events?: Array<any>;
     todos?: Array<any>;
     snippets?: Array<any>;
+    pomodoroTasks?: Array<any>;
   }) {
     const now = new Date().toISOString();
 
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      if (data.preferences) {
-        this.upsertPreferences(userId, data.preferences);
+      if (data.preferences || data.pomodoroSettings) {
+        const mergedPrefs = {
+          ...(data.preferences || {}),
+          ...(data.pomodoroSettings !== undefined
+            ? { pomodoro_settings: data.pomodoroSettings ? JSON.stringify(data.pomodoroSettings) : null }
+            : {})
+        };
+        this.upsertPreferences(userId, mergedPrefs);
       }
 
       if (data.authTokens) {
@@ -395,8 +447,8 @@ export class DatabaseManager {
 
       if (data.events && Array.isArray(data.events)) {
         const upsertEvent = this.db.prepare(`
-          INSERT INTO calendar_events (id, user_id, title, course, start_date, end_date, category, source, source_id, location, description, all_day, synced_with_google, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO calendar_events (id, user_id, title, course, start_date, end_date, category, source, source_id, location, description, all_day, synced_with_google, recurrence_group_id, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id, id) DO UPDATE SET
             title = excluded.title,
             course = excluded.course,
@@ -409,6 +461,7 @@ export class DatabaseManager {
             description = excluded.description,
             all_day = excluded.all_day,
             synced_with_google = excluded.synced_with_google,
+            recurrence_group_id = excluded.recurrence_group_id,
             updated_at = excluded.updated_at
         `);
         const keepEventIds = new Set<string>();
@@ -427,6 +480,7 @@ export class DatabaseManager {
           const descVal = ev.description || null;
           const allDayVal = ev.allDay ? 1 : 0;
           const syncGoogleVal = (ev.syncedWithGoogle || ev.syncToGoogle) ? 1 : 0;
+          const recGroupVal = ev.recurrenceGroupId || ev.recurrence_group_id || null;
 
           upsertEvent.run(
             evId,
@@ -442,6 +496,7 @@ export class DatabaseManager {
             descVal,
             allDayVal,
             syncGoogleVal,
+            recGroupVal,
             now,
             now
           );
@@ -528,6 +583,37 @@ export class DatabaseManager {
           );
         }
         this.deleteRemovedRows('clipboard_snippets', userId, keepSnippetIds);
+      }
+
+      if (data.pomodoroTasks && Array.isArray(data.pomodoroTasks)) {
+        const upsertPomoTask = this.db.prepare(`
+          INSERT INTO pomodoro_tasks (id, user_id, title, linked_todo_id, completed_pomos, target_pomos, completed, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, id) DO UPDATE SET
+            title = excluded.title,
+            linked_todo_id = excluded.linked_todo_id,
+            completed_pomos = excluded.completed_pomos,
+            target_pomos = excluded.target_pomos,
+            completed = excluded.completed,
+            updated_at = excluded.updated_at
+        `);
+        const keepPomoIds = new Set<string>();
+        for (const pTask of data.pomodoroTasks) {
+          if (!pTask) continue;
+          const pId = String(pTask.id || ('pt_' + Math.random().toString(36).substring(2, 9)));
+          keepPomoIds.add(pId);
+          upsertPomoTask.run(
+            pId,
+            userId,
+            String(pTask.title || 'Attività'),
+            pTask.linkedTodoId || pTask.linked_todo_id || null,
+            Math.max(0, Number(pTask.completedPomos ?? pTask.completed_pomos ?? 0)),
+            Math.max(1, Number(pTask.targetPomos ?? pTask.target_pomos ?? 1)),
+            pTask.completed ? 1 : 0,
+            now
+          );
+        }
+        this.deleteRemovedRows('pomodoro_tasks', userId, keepPomoIds);
       }
 
       this.db.exec('COMMIT');

@@ -25,11 +25,14 @@ import {
 import { connectGoogleCalendar, isGoogleAuthAvailable } from '../../utils/googleCalendar';
 import { setStorageItem, removeStorageItem } from '../../utils/extensionStorage';
 import { CalendarEvent, TodoItem, ClipboardSnippet, CalendarSourceState } from '../../types';
+import { PomodoroSettings, PomodoroTask } from '../../utils/pomodoro';
 
 export interface SyncedPayloadData {
   events?: CalendarEvent[];
   todos?: TodoItem[];
   snippets?: ClipboardSnippet[];
+  pomodoroTasks?: PomodoroTask[];
+  pomodoroSettings?: PomodoroSettings | null;
   preferences?: any;
   authTokens?: any;
 }
@@ -38,6 +41,8 @@ export interface AuthCredentialsFormProps {
   events: CalendarEvent[];
   todos: TodoItem[];
   snippets: ClipboardSnippet[];
+  pomodoroTasks?: PomodoroTask[];
+  pomodoroSettings?: PomodoroSettings;
   sources: CalendarSourceState;
   geminiApiKey: string;
   onAuthenticated: (user: any, syncedData?: SyncedPayloadData, message?: string) => void;
@@ -52,6 +57,8 @@ export const AuthCredentialsForm: React.FC<AuthCredentialsFormProps> = ({
   events,
   todos,
   snippets,
+  pomodoroTasks,
+  pomodoroSettings,
   sources,
   geminiApiKey,
   onAuthenticated,
@@ -86,6 +93,8 @@ export const AuthCredentialsForm: React.FC<AuthCredentialsFormProps> = ({
       (remoteSync.events && remoteSync.events.length > 0) ||
       (remoteSync.todos && remoteSync.todos.length > 0) ||
       (remoteSync.snippets && remoteSync.snippets.length > 0) ||
+      (remoteSync.pomodoroTasks && remoteSync.pomodoroTasks.length > 0) ||
+      Boolean(remoteSync.pomodoroSettings) ||
       hasRemoteAuthOrFeeds
     );
 
@@ -112,10 +121,12 @@ export const AuthCredentialsForm: React.FC<AuthCredentialsFormProps> = ({
 
     const pushed = await pushRemoteSync({
       preferences: { gemini_api_key: geminiApiKey || null },
+      pomodoroSettings,
       authTokens: mergedSources,
       events,
       todos,
-      snippets
+      snippets,
+      pomodoroTasks
     });
     onAuthenticated(
       user,
@@ -147,14 +158,25 @@ export const AuthCredentialsForm: React.FC<AuthCredentialsFormProps> = ({
       await setStorageItem('unihub_onboarding_done', 'auth');
       const pushed = await pushRemoteSync({
         preferences: { gemini_api_key: geminiApiKey || null },
+        pomodoroSettings,
         authTokens: sources,
         events,
         todos,
-        snippets
+        snippets,
+        pomodoroTasks
       });
       onAuthenticated(
         res.user,
-        pushed?.authTokens ? { authTokens: pushed.authTokens, events: pushed.events, todos: pushed.todos, snippets: pushed.snippets } : undefined,
+        pushed?.authTokens
+          ? {
+              authTokens: pushed.authTokens,
+              events: pushed.events,
+              todos: pushed.todos,
+              snippets: pushed.snippets,
+              pomodoroTasks: pushed.pomodoroTasks,
+              pomodoroSettings: pushed.pomodoroSettings
+            }
+          : undefined,
         `Account creato con successo! Benvenuto, ${res.user.username}!`
       );
     } catch (err: any) {
@@ -369,6 +391,8 @@ interface AuthModalProps {
   events: CalendarEvent[];
   todos: TodoItem[];
   snippets: ClipboardSnippet[];
+  pomodoroTasks?: PomodoroTask[];
+  pomodoroSettings?: PomodoroSettings;
   sources: CalendarSourceState;
   geminiApiKey: string;
   onAuthStatusChange?: (isLoggedIn: boolean) => void;
@@ -382,6 +406,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   events,
   todos,
   snippets,
+  pomodoroTasks,
+  pomodoroSettings,
   sources,
   geminiApiKey,
   onAuthStatusChange,
@@ -591,6 +617,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               events={events}
               todos={todos}
               snippets={snippets}
+              pomodoroTasks={pomodoroTasks}
+              pomodoroSettings={pomodoroSettings}
               sources={sources}
               geminiApiKey={geminiApiKey}
               onError={(msg) => {

@@ -356,15 +356,25 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
       <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-300 font-sans flex flex-col max-h-[90dvh]">
         {/* Header */}
-        <div className="bg-slate-900 text-white px-3.5 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="bg-slate-50 border-b border-slate-200 px-3.5 sm:px-5 py-3 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-wrap gap-y-1">
-            <Layers size={17} className="text-blue-400 shrink-0" />
-            <h3 className="font-bold text-sm">Gestione Fonti Calendario & AI</h3>
-            <span className="text-[10px] bg-blue-900/80 text-blue-200 border border-blue-700/60 px-2 py-0.5 rounded-full flex items-center gap-1 font-semibold shrink-0 whitespace-nowrap">
-              <RefreshCw size={9} className="text-blue-300" /> Auto-sync 15m
+            <Layers size={17} className="text-blue-600 shrink-0" />
+            <h3 className="font-bold text-sm text-slate-900">Gestione Fonti Calendario & AI</h3>
+            <span
+              title="Aggiornamento automatico ogni 15 minuti"
+              aria-label="Aggiornamento automatico ogni 15 minuti"
+              className="text-[10px] bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full flex items-center gap-1 font-bold shrink-0 whitespace-nowrap"
+            >
+              <RefreshCw size={10} className="text-blue-600" aria-hidden="true" />
+              <span>15m</span>
             </span>
           </div>
-          <button type="button" onClick={handleClose} className="text-slate-300 hover:text-white transition-colors shrink-0" aria-label="Chiudi finestra">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="text-slate-400 hover:text-slate-600 transition-colors shrink-0 p-1 rounded-lg hover:bg-slate-200/60"
+            aria-label="Chiudi finestra"
+          >
             <X size={18} />
           </button>
         </div>

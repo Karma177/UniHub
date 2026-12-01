@@ -13,6 +13,7 @@ export interface CalendarEvent {
   source: EventSource;
   description?: string;
   syncToGoogle?: boolean;
+  recurrenceGroupId?: string;
 }
 
 export type PortalType = 'Moodle' | 'Teams' | 'Alice' | 'Valutami' | 'Email' | 'Classroom';

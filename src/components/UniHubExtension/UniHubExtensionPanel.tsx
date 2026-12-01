@@ -4,10 +4,26 @@ import { UnifiedCalendarView } from './UnifiedCalendarView';
 import { UnifiedNotificationsView } from './UnifiedNotificationsView';
 import { TodoListView } from './TodoListView';
 import { ClipboardView } from './ClipboardView';
+import { PomodoroView } from './PomodoroView';
 import { SourcesModal } from './SourcesModal';
 import { AuthModal, SyncedPayloadData } from './AuthModal';
 import { WelcomeScreen } from './WelcomeScreen';
 import { AiScanReviewModal } from './AiScanReviewModal';
+import {
+  DEFAULT_POMODORO_SETTINGS,
+  type PomodoroMode,
+  type PomodoroSettings,
+  type PomodoroState,
+  type PomodoroTask,
+  createInitialPomodoroState,
+  getNextPomodoroModeAfterCompletion,
+  getPomodoroActiveTheme,
+  getSecondsForMode,
+  isBreakMode,
+  resolveNextActivePomodoroTaskId,
+  stopPomodoro,
+  tickPomodoro
+} from '../../utils/pomodoro';
 import { syncEventToGoogleCalendar } from '../../utils/googleCalendar';
 import { getAuthToken } from '../../utils/apiClient';
 import { getStorageItem, setStorageItem, removeStorageItem } from '../../utils/extensionStorage';
@@ -43,6 +59,10 @@ interface UniHubExtensionPanelProps {
   onTogglePopout?: () => void;
   isPopup?: boolean;
   initialShowWelcome?: boolean;
+  pomodoroTasks?: PomodoroTask[];
+  setPomodoroTasks?: React.Dispatch<React.SetStateAction<PomodoroTask[]>>;
+  pomodoroSettings?: PomodoroSettings;
+  setPomodoroSettings?: React.Dispatch<React.SetStateAction<PomodoroSettings>>;
 }
 
 export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
@@ -67,13 +87,356 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   onClosePanel,
   onTogglePopout,
   isPopup = false,
-  initialShowWelcome
+  initialShowWelcome,
+  pomodoroTasks: externalPomodoroTasks,
+  setPomodoroTasks: externalSetPomodoroTasks,
+  pomodoroSettings: externalPomodoroSettings,
+  setPomodoroSettings: externalSetPomodoroSettings
 }) => {
   const [activeScreen, setActiveScreen] = useState<ExtensionView>('calendar');
+  const [lastNonPomodoroScreen, setLastNonPomodoroScreen] = useState<ExtensionView>('calendar');
   const [showSourcesModal, setShowSourcesModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(Boolean(initialShowWelcome));
+
+  const [internalPomodoroSettings, setInternalPomodoroSettings] = useState<PomodoroSettings>(
+    DEFAULT_POMODORO_SETTINGS
+  );
+  const pomodoroSettings = externalPomodoroSettings ?? internalPomodoroSettings;
+  const setPomodoroSettings = externalSetPomodoroSettings ?? setInternalPomodoroSettings;
+
+  const [internalPomodoroTasks, setInternalPomodoroTasks] = useState<PomodoroTask[]>([]);
+  const pomodoroTasks = externalPomodoroTasks ?? internalPomodoroTasks;
+  const setPomodoroTasks = externalSetPomodoroTasks ?? setInternalPomodoroTasks;
+
+  const [pomodoroMode, setPomodoroMode] = useState<PomodoroMode>('pomodoro');
+  const [pomodoroState, setPomodoroState] = useState<PomodoroState>(() =>
+    createInitialPomodoroState(getSecondsForMode('pomodoro', pomodoroSettings))
+  );
+  const [pomodoroSessionActive, setPomodoroSessionActive] = useState(false);
+  const [completedPomodorosInCycle, setCompletedPomodorosInCycle] = useState(0);
+  const [activePomodoroTaskId, setActivePomodoroTaskId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (externalPomodoroSettings !== undefined && externalPomodoroTasks !== undefined) return;
+    if (typeof window === 'undefined') return;
+    try {
+      if (externalPomodoroSettings === undefined) {
+        const savedSettingsRaw = window.localStorage.getItem('unihub_pomodoro_settings');
+        if (savedSettingsRaw) {
+          const parsed = JSON.parse(savedSettingsRaw) as Partial<PomodoroSettings>;
+          const merged: PomodoroSettings = {
+            ...DEFAULT_POMODORO_SETTINGS,
+            ...parsed
+          };
+          setInternalPomodoroSettings(merged);
+          setPomodoroState(createInitialPomodoroState(getSecondsForMode('pomodoro', merged)));
+        }
+      }
+      if (externalPomodoroTasks === undefined) {
+        const savedTasksRaw = window.localStorage.getItem('unihub_pomodoro_tasks');
+        if (savedTasksRaw) {
+          const parsedTasks = JSON.parse(savedTasksRaw) as PomodoroTask[];
+          if (Array.isArray(parsedTasks)) {
+            setInternalPomodoroTasks(parsedTasks);
+          }
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (externalPomodoroSettings !== undefined) return;
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('unihub_pomodoro_settings', JSON.stringify(pomodoroSettings));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [pomodoroSettings, externalPomodoroSettings]);
+
+  useEffect(() => {
+    if (externalPomodoroTasks !== undefined) return;
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('unihub_pomodoro_tasks', JSON.stringify(pomodoroTasks));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [pomodoroTasks, externalPomodoroTasks]);
+
+  useEffect(() => {
+    if (!pomodoroState.isRunning && !pomodoroSessionActive) {
+      const secs = getSecondsForMode(pomodoroMode, pomodoroSettings);
+      setPomodoroState((prev) =>
+        prev.totalSeconds !== secs && !prev.isRunning
+          ? createInitialPomodoroState(secs)
+          : prev
+      );
+    }
+  }, [pomodoroSettings.pomodoroMinutes, pomodoroSettings.shortBreakMinutes, pomodoroSettings.longBreakMinutes]);
+
+  useEffect(() => {
+    if (!pomodoroState.isRunning) return;
+    const intervalId = window.setInterval(() => {
+      setPomodoroState((prev) => tickPomodoro(prev));
+    }, 1000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [pomodoroState.isRunning]);
+
+  const completeLinkedTodoIfConfigured = (task: PomodoroTask) => {
+    if (!pomodoroSettings.autoCompleteLinkedTodo || !task.linkedTodoId) return;
+    const linkedTodo = todos.find((td) => td.id === task.linkedTodoId);
+    if (linkedTodo && !linkedTodo.completed) {
+      handleToggleTodo(linkedTodo.id);
+    }
+  };
+
+  const maybeClearSessionIfAllTasksCompleted = (nextTasks: PomodoroTask[]) => {
+    if (nextTasks.length > 0 && nextTasks.every((t) => t.completed)) {
+      setPomodoroSessionActive(false);
+      setPomodoroState((prev) => ({ ...prev, isRunning: false }));
+    }
+  };
+
+  const recordCompletedPomodoroOnActiveTask = () => {
+    const targetTask =
+      pomodoroTasks.find((t) => t.id === activePomodoroTaskId) ??
+      pomodoroTasks.find((t) => !t.completed) ??
+      null;
+
+    if (!targetTask) return pomodoroTasks;
+
+    const nextCompletedPomos = targetTask.completedPomos + 1;
+    const reachedTarget = nextCompletedPomos >= targetTask.targetPomos;
+    const shouldCompleteTask = pomodoroSettings.autoCheckTasks && reachedTarget;
+
+    const nextTasks = pomodoroTasks.map((task) =>
+      task.id === targetTask.id
+        ? {
+            ...task,
+            completedPomos: nextCompletedPomos,
+            completed: shouldCompleteTask ? true : task.completed
+          }
+        : task
+    );
+    setPomodoroTasks(nextTasks);
+    setActivePomodoroTaskId(resolveNextActivePomodoroTaskId(nextTasks, targetTask.id));
+
+    if (reachedTarget) {
+      completeLinkedTodoIfConfigured(targetTask);
+    }
+    return nextTasks;
+  };
+
+  useEffect(() => {
+    if (
+      pomodoroState.isRunning ||
+      pomodoroState.remainingSeconds !== 0 ||
+      pomodoroState.totalSeconds <= 0
+    ) {
+      return;
+    }
+
+    let updatedTasks = pomodoroTasks;
+    if (pomodoroMode === 'pomodoro') {
+      updatedTasks = recordCompletedPomodoroOnActiveTask();
+      onToastMessage('Pomodoro completato! È il momento della pausa.');
+    } else {
+      onToastMessage('Pausa terminata! Pronto per il prossimo Pomodoro.');
+    }
+
+    const { nextMode, nextCompletedPomodorosInCycle } = getNextPomodoroModeAfterCompletion(
+      pomodoroMode,
+      completedPomodorosInCycle,
+      pomodoroSettings
+    );
+    const nextSeconds = getSecondsForMode(nextMode, pomodoroSettings);
+    const shouldAutoStart = isBreakMode(nextMode)
+      ? pomodoroSettings.autoStartBreaks
+      : pomodoroSettings.autoStartPomodoros;
+
+    const allDoneAfterBreak =
+      isBreakMode(pomodoroMode) &&
+      updatedTasks.length > 0 &&
+      updatedTasks.every((t) => t.completed);
+
+    setCompletedPomodorosInCycle(nextCompletedPomodorosInCycle);
+    setPomodoroMode(nextMode);
+    setPomodoroSessionActive(!allDoneAfterBreak);
+    setPomodoroState({
+      isRunning: allDoneAfterBreak ? false : shouldAutoStart,
+      remainingSeconds: nextSeconds,
+      totalSeconds: nextSeconds
+    });
+  }, [
+    pomodoroState.isRunning,
+    pomodoroState.remainingSeconds,
+    pomodoroState.totalSeconds,
+    pomodoroMode,
+    completedPomodorosInCycle,
+    pomodoroSettings,
+    pomodoroTasks,
+    activePomodoroTaskId,
+    todos
+  ]);
+
+  const handleOpenPomodoroView = () => {
+    if (activeScreen !== 'pomodoro') {
+      setLastNonPomodoroScreen(activeScreen === 'notifications' ? 'calendar' : activeScreen);
+    }
+    setActiveScreen('pomodoro');
+  };
+
+  const handleBackFromPomodoro = () => {
+    setActiveScreen(
+      lastNonPomodoroScreen === 'pomodoro' ? 'calendar' : lastNonPomodoroScreen
+    );
+  };
+
+  const handleSwitchPomodoroMode = (nextMode: PomodoroMode) => {
+    const secs = getSecondsForMode(nextMode, pomodoroSettings);
+    setPomodoroMode(nextMode);
+    setPomodoroState(stopPomodoro(secs));
+  };
+
+  const handleTogglePomodoroStartPause = () => {
+    setPomodoroState((prev) => {
+      const nextRunning = !prev.isRunning;
+      if (nextRunning) {
+        setPomodoroSessionActive(true);
+      }
+      return {
+        ...prev,
+        isRunning: nextRunning
+      };
+    });
+  };
+
+  const handleResetPomodoroTimer = () => {
+    const secs = getSecondsForMode(pomodoroMode, pomodoroSettings);
+    setPomodoroSessionActive(false);
+    setPomodoroState(stopPomodoro(secs));
+  };
+
+  const handleSkipPomodoroPhase = () => {
+    let updatedTasks = pomodoroTasks;
+    if (pomodoroMode === 'pomodoro') {
+      updatedTasks = recordCompletedPomodoroOnActiveTask();
+    }
+
+    const { nextMode, nextCompletedPomodorosInCycle } = getNextPomodoroModeAfterCompletion(
+      pomodoroMode,
+      completedPomodorosInCycle,
+      pomodoroSettings
+    );
+    const secs = getSecondsForMode(nextMode, pomodoroSettings);
+    const allDoneAfterBreak =
+      isBreakMode(pomodoroMode) &&
+      updatedTasks.length > 0 &&
+      updatedTasks.every((t) => t.completed);
+
+    setCompletedPomodorosInCycle(nextCompletedPomodorosInCycle);
+    setPomodoroMode(nextMode);
+    setPomodoroSessionActive(!allDoneAfterBreak);
+    setPomodoroState(stopPomodoro(secs));
+  };
+
+  const handleUpdatePomodoroSettings = (nextSettings: PomodoroSettings) => {
+    setPomodoroSettings(nextSettings);
+    if (!pomodoroState.isRunning) {
+      const secs = getSecondsForMode(pomodoroMode, nextSettings);
+      setPomodoroState(stopPomodoro(secs));
+    }
+  };
+
+  const handleAddPomodoroTask = (title: string, targetPomos: number, linkedTodoId?: string) => {
+    const newTask: PomodoroTask = {
+      id: `pomo-task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      linkedTodoId,
+      completedPomos: 0,
+      targetPomos: Math.max(1, targetPomos),
+      completed: false
+    };
+    setPomodoroTasks((prev) => [...prev, newTask]);
+    setActivePomodoroTaskId((prevId) => prevId ?? newTask.id);
+  };
+
+  const handleTogglePomodoroTaskComplete = (taskId: string) => {
+    const nextTasks = pomodoroTasks.map((task) => {
+      if (task.id !== taskId) return task;
+      const nextCompleted = !task.completed;
+      if (nextCompleted) {
+        completeLinkedTodoIfConfigured(task);
+      }
+      return { ...task, completed: nextCompleted };
+    });
+    setPomodoroTasks(nextTasks);
+    setActivePomodoroTaskId(
+      resolveNextActivePomodoroTaskId(
+        nextTasks,
+        activePomodoroTaskId ?? taskId
+      )
+    );
+    maybeClearSessionIfAllTasksCompleted(nextTasks);
+  };
+
+  const handleUpdatePomodoroTask = (
+    taskId: string,
+    updates: { title: string; completedPomos: number; targetPomos: number }
+  ) => {
+    const nextTasks = pomodoroTasks.map((task) => {
+      if (task.id !== taskId) return task;
+      const reachedTarget = updates.completedPomos >= updates.targetPomos;
+      const nextCompleted =
+        pomodoroSettings.autoCheckTasks && reachedTarget ? true : task.completed;
+      if (reachedTarget) {
+        completeLinkedTodoIfConfigured(task);
+      }
+      return {
+        ...task,
+        title: updates.title,
+        completedPomos: Math.max(0, updates.completedPomos),
+        targetPomos: Math.max(1, updates.targetPomos),
+        completed: nextCompleted
+      };
+    });
+    setPomodoroTasks(nextTasks);
+    setActivePomodoroTaskId(
+      resolveNextActivePomodoroTaskId(nextTasks, activePomodoroTaskId ?? taskId)
+    );
+    maybeClearSessionIfAllTasksCompleted(nextTasks);
+  };
+
+  const handleDeletePomodoroTask = (taskId: string) => {
+    const nextTasks = pomodoroTasks.filter((task) => task.id !== taskId);
+    setPomodoroTasks(nextTasks);
+    setActivePomodoroTaskId(resolveNextActivePomodoroTaskId(nextTasks, activePomodoroTaskId === taskId ? null : activePomodoroTaskId));
+    if (nextTasks.length === 0 || nextTasks.every((t) => t.completed)) {
+      setPomodoroSessionActive(false);
+    }
+  };
+
+  const handleClearFinishedPomodoroTasks = () => {
+    const nextTasks = pomodoroTasks.filter((task) => !task.completed);
+    setPomodoroTasks(nextTasks);
+    setActivePomodoroTaskId(resolveNextActivePomodoroTaskId(nextTasks, activePomodoroTaskId));
+    if (nextTasks.length === 0) {
+      setPomodoroSessionActive(false);
+    }
+  };
+
+  const handleClearAllPomodoroTasks = () => {
+    setPomodoroTasks([]);
+    setActivePomodoroTaskId(null);
+    setPomodoroSessionActive(false);
+  };
 
   useEffect(() => {
     if (initialShowWelcome !== undefined) return;
@@ -114,6 +477,15 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       setSnippets(data.snippets);
       try { localStorage.setItem('unihub_snippets', JSON.stringify(data.snippets)); } catch {}
     }
+    if (data.pomodoroTasks) {
+      setPomodoroTasks(data.pomodoroTasks);
+      try { localStorage.setItem('unihub_pomodoro_tasks', JSON.stringify(data.pomodoroTasks)); } catch {}
+    }
+    if (data.pomodoroSettings) {
+      const mergedPomoSettings = { ...DEFAULT_POMODORO_SETTINGS, ...data.pomodoroSettings };
+      setPomodoroSettings(mergedPomoSettings);
+      try { localStorage.setItem('unihub_pomodoro_settings', JSON.stringify(mergedPomoSettings)); } catch {}
+    }
     if (data.preferences?.gemini_api_key !== undefined) {
       const keyVal = data.preferences.gemini_api_key || '';
       setGeminiApiKey(keyVal);
@@ -141,6 +513,10 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     setTodos([]);
     setSnippets([]);
     setNotifications([]);
+    setPomodoroTasks([]);
+    setPomodoroSettings(DEFAULT_POMODORO_SETTINGS);
+    setPomodoroSessionActive(false);
+    setPomodoroState(createInitialPomodoroState(getSecondsForMode('pomodoro', DEFAULT_POMODORO_SETTINGS)));
     setSources({
       googleConnected: false,
       googleAccountEmail: undefined,
@@ -158,6 +534,8 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       'unihub_todos',
       'unihub_snippets',
       'unihub_notifications',
+      'unihub_pomodoro_tasks',
+      'unihub_pomodoro_settings',
       'unihub_sources',
       'unihub_gemini_key',
       'unihub_onboarding_done'
@@ -195,6 +573,11 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   const handleUpdateEvent = (updatedEvent: CalendarEvent) => {
     setEvents(prev => prev.map(e => (e.id === updatedEvent.id ? updatedEvent : e)));
     onToastMessage(`Evento "${updatedEvent.title}" aggiornato.`);
+  };
+
+  const handleUpdateEvents = (nextAllEvents: CalendarEvent[], title?: string) => {
+    setEvents(nextAllEvents);
+    onToastMessage(title ? `Serie "${title}" aggiornata.` : 'Eventi aggiornati.');
   };
 
   const handleDeleteEvent = (id: string) => {
@@ -417,6 +800,8 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         events={events}
         todos={todos}
         snippets={snippets}
+        pomodoroTasks={pomodoroTasks}
+        pomodoroSettings={pomodoroSettings}
         sources={sources}
         geminiApiKey={geminiApiKey}
         onContinueAsGuest={() => {
@@ -437,8 +822,16 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     );
   }
 
+  const activePomodoroTheme = getPomodoroActiveTheme(pomodoroMode, pomodoroSettings);
+
   return (
-    <aside aria-label="Pannello Estensione UniHub" className="w-full h-full flex flex-col bg-white overflow-hidden font-sans">
+    <aside
+      aria-label="Pannello Estensione UniHub"
+      style={activeScreen === 'pomodoro' ? { backgroundColor: activePomodoroTheme.bgHex } : undefined}
+      className={`w-full h-full flex flex-col overflow-hidden font-sans transition-colors duration-300 ${
+        activeScreen === 'pomodoro' ? '' : 'bg-white'
+      }`}
+    >
       {/* Extension Header */}
       <UniHubHeader
         activeScreen={activeScreen}
@@ -452,62 +845,92 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         snippetsCount={snippets.length}
         onTogglePopout={onTogglePopout}
         isPopup={isPopup}
+        pomodoroState={pomodoroState}
+        pomodoroMode={pomodoroMode}
+        pomodoroSettings={pomodoroSettings}
+        pomodoroSessionActive={pomodoroSessionActive}
+        onOpenPomodoroView={handleOpenPomodoroView}
+        onBackFromPomodoro={handleBackFromPomodoro}
         onOpenAuth={() => setShowAuthModal(true)}
         isLoggedIn={isLoggedIn}
       />
 
       {/* Main Screen Content Body */}
-      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3.5 space-y-4">
-        {activeScreen === 'calendar' && (
-          /* Calendar View - Independent from Notifications */
-          <UnifiedCalendarView
-            defaultDisplayMode="list"
-            events={events}
-            onAddEvent={handleAddEvent}
-            onAddEvents={handleAddEvents}
-            onDeleteEvent={handleDeleteEvent}
-            onUpdateEvent={handleUpdateEvent}
-            todos={todos}
-            onUpdateTodo={handleUpdateTodo}
-            onToggleTodo={handleToggleTodo}
-            onDeleteTodo={handleDeleteTodo}
-          />
-        )}
+      {activeScreen === 'pomodoro' ? (
+        <PomodoroView
+          mode={pomodoroMode}
+          pomodoroState={pomodoroState}
+          settings={pomodoroSettings}
+          tasks={pomodoroTasks}
+          activeTaskId={activePomodoroTaskId}
+          todos={todos}
+          onSwitchMode={handleSwitchPomodoroMode}
+          onToggleStartPause={handleTogglePomodoroStartPause}
+          onResetTimer={handleResetPomodoroTimer}
+          onSkipPhase={handleSkipPomodoroPhase}
+          onUpdateSettings={handleUpdatePomodoroSettings}
+          onSelectActiveTask={(taskId) => setActivePomodoroTaskId(taskId)}
+          onToggleTaskComplete={handleTogglePomodoroTaskComplete}
+          onAddTask={handleAddPomodoroTask}
+          onUpdateTask={handleUpdatePomodoroTask}
+          onDeleteTask={handleDeletePomodoroTask}
+          onClearFinishedTasks={handleClearFinishedPomodoroTasks}
+          onClearAllTasks={handleClearAllPomodoroTasks}
+        />
+      ) : (
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3.5 space-y-4">
+          {activeScreen === 'calendar' && (
+            /* Calendar View - Independent from Notifications */
+            <UnifiedCalendarView
+              defaultDisplayMode="list"
+              events={events}
+              onAddEvent={handleAddEvent}
+              onAddEvents={handleAddEvents}
+              onDeleteEvent={handleDeleteEvent}
+              onUpdateEvent={handleUpdateEvent}
+              onUpdateEvents={handleUpdateEvents}
+              todos={todos}
+              onUpdateTodo={handleUpdateTodo}
+              onToggleTodo={handleToggleTodo}
+              onDeleteTodo={handleDeleteTodo}
+            />
+          )}
 
-        {activeScreen === 'notifications' && (
-          /* Dedicated Notifications Stream */
-          <UnifiedNotificationsView
-            notifications={allowedNotifications}
-            onMarkAsRead={handleMarkNotificationRead}
-            onMarkAllAsRead={handleMarkAllNotificationsRead}
-            onCreateTodoFromNotification={handleCreateTodoFromNotification}
-            onAddEventFromNotification={handleAddEventFromNotification}
-            onCopyExcerpt={(txt) => onToastMessage('Testo copiato negli appunti!')}
-            onBackToCalendar={() => setActiveScreen('calendar')}
-          />
-        )}
+          {activeScreen === 'notifications' && (
+            /* Dedicated Notifications Stream */
+            <UnifiedNotificationsView
+              notifications={allowedNotifications}
+              onMarkAsRead={handleMarkNotificationRead}
+              onMarkAllAsRead={handleMarkAllNotificationsRead}
+              onCreateTodoFromNotification={handleCreateTodoFromNotification}
+              onAddEventFromNotification={handleAddEventFromNotification}
+              onCopyExcerpt={(txt) => onToastMessage('Testo copiato negli appunti!')}
+              onBackToCalendar={() => setActiveScreen('calendar')}
+            />
+          )}
 
-        {activeScreen === 'todos' && (
-          /* Dedicated To-Do List View */
-          <TodoListView
-            todos={todos}
-            onToggleTodo={handleToggleTodo}
-            onAddTodo={handleAddTodo}
-            onDeleteTodo={handleDeleteTodo}
-            onUpdateTodo={handleUpdateTodo}
-          />
-        )}
+          {activeScreen === 'todos' && (
+            /* Dedicated To-Do List View */
+            <TodoListView
+              todos={todos}
+              onToggleTodo={handleToggleTodo}
+              onAddTodo={handleAddTodo}
+              onDeleteTodo={handleDeleteTodo}
+              onUpdateTodo={handleUpdateTodo}
+            />
+          )}
 
-        {activeScreen === 'clipboard' && (
-          /* Dedicated Clipboard View */
-          <ClipboardView
-            snippets={snippets}
-            onAddSnippet={handleAddSnippet}
-            onDeleteSnippet={handleDeleteSnippet}
-            onCopySuccessToast={(txt) => onToastMessage('Copiato negli appunti!')}
-          />
-        )}
-      </div>
+          {activeScreen === 'clipboard' && (
+            /* Dedicated Clipboard View */
+            <ClipboardView
+              snippets={snippets}
+              onAddSnippet={handleAddSnippet}
+              onDeleteSnippet={handleDeleteSnippet}
+              onCopySuccessToast={(txt) => onToastMessage('Copiato negli appunti!')}
+            />
+          )}
+        </div>
+      )}
 
       {/* Sources Management Modal */}
       {showSourcesModal && (
@@ -531,6 +954,8 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           events={events}
           todos={todos}
           snippets={snippets}
+          pomodoroTasks={pomodoroTasks}
+          pomodoroSettings={pomodoroSettings}
           sources={sources}
           geminiApiKey={geminiApiKey}
           onAuthStatusChange={setIsLoggedIn}

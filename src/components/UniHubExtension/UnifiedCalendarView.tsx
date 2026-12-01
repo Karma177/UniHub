@@ -14,16 +14,21 @@ import {
   isEventExpired,
   formatIsoToItalianDate,
   formatIsoToItalianDateTime,
+  formatItalianSlashDate,
+  autoFormatItalianDateSlashInput,
   parseItalianDateTimeInput,
   parseItalianDateToYyyyMmDd
 } from '../../utils/timeUtils';
 import {
   RecurrenceFrequency,
+  SeriesEditScope,
   ITALIAN_WEEKDAY_OPTIONS,
   getDefaultUntilDate,
-  generateRecurringEvents
+  formatYyyyMmDd,
+  generateRecurringEvents,
+  applySeriesEventEdit
 } from '../../utils/recurrenceUtils';
-import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, AlertTriangle, GraduationCap, Clock, Users, FileCheck, Repeat, SlidersHorizontal } from 'lucide-react';
+import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, AlertTriangle, GraduationCap, Clock, Users, FileCheck, Repeat, SlidersHorizontal, History } from 'lucide-react';
 
 export type { CalendarViewMode };
 
@@ -33,6 +38,7 @@ export interface UnifiedCalendarViewProps {
   onAddEvents?: (events: CalendarEvent[]) => void;
   onDeleteEvent: (id: string) => void;
   onUpdateEvent?: (event: CalendarEvent) => void;
+  onUpdateEvents?: (nextAllEvents: CalendarEvent[], title?: string) => void;
   todos?: TodoItem[];
   onUpdateTodo?: (todo: TodoItem) => void;
   onToggleTodo?: (id: string) => void;
@@ -80,6 +86,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   onAddEvents,
   onDeleteEvent,
   onUpdateEvent,
+  onUpdateEvents,
   todos = [],
   onUpdateTodo,
   onToggleTodo,
@@ -134,11 +141,44 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const [recurrenceFreq, setRecurrenceFreq] = useState<RecurrenceFrequency>('once');
   const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([]);
   const [recurrenceUntil, setRecurrenceUntil] = useState('');
+  const [recurrenceUntilTouched, setRecurrenceUntilTouched] = useState(false);
+  const [showExpiredInList, setShowExpiredInList] = useState(false);
+  const [pendingSeriesEdit, setPendingSeriesEdit] = useState<{
+    original: CalendarEvent;
+    updated: CalendarEvent;
+  } | null>(null);
   const [editCustomDurationOpen, setEditCustomDurationOpen] = useState(false);
   const timeGridScrollRef = useRef<HTMLDivElement>(null);
+  const todayListAnchorRef = useRef<HTMLDivElement>(null);
 
   const currentViewMode = viewMode ?? internalViewMode;
   const effectiveDisplayMode = currentViewMode === 'list' ? 'list' : displayMode;
+
+  useEffect(() => {
+    if (effectiveDisplayMode === 'list' && showExpiredInList && typeof window !== 'undefined') {
+      const raf = window.requestAnimationFrame(() => {
+        todayListAnchorRef.current?.scrollIntoView({ block: 'start' });
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [showExpiredInList, effectiveDisplayMode]);
+
+  const openAddModal = () => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const nowTime = `${hh}:${mm}`;
+    const todayIso = formatYyyyMmDd(now);
+    setNewDate(formatItalianSlashDate(now));
+    setNewStartTime(nowTime);
+    setNewEndTime(computeEndTime(nowTime, 120));
+    setRecurrenceUntil(formatItalianSlashDate(getDefaultUntilDate(todayIso)));
+    setRecurrenceUntilTouched(false);
+    setAdvancedAddMode(false);
+    setRecurrenceFreq('once');
+    setRecurrenceWeekdays([]);
+    setShowAddModal(true);
+  };
 
   const handleSelectViewMode = (mode: CalendarViewMode) => {
     if (onViewModeChange) {
@@ -183,6 +223,23 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     setEditTodoCompleted(todo.completed);
   };
 
+  const applySeriesEditWithScope = (scope: SeriesEditScope) => {
+    if (!pendingSeriesEdit) return;
+    const { original, updated } = pendingSeriesEdit;
+    const nextAll = applySeriesEventEdit(events, original, updated, scope);
+    if (onUpdateEvents) {
+      onUpdateEvents(nextAll, updated.title);
+    } else if (onUpdateEvent) {
+      nextAll.forEach((ev, idx) => {
+        if (ev !== events[idx]) {
+          onUpdateEvent(ev);
+        }
+      });
+    }
+    setPendingSeriesEdit(null);
+    setEditingEvent(null);
+  };
+
   const handleSaveEditEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEvent || !editEventTitle.trim()) return;
@@ -205,6 +262,16 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
       category: editEventCategory,
       description: editEventDescription.trim() || undefined
     };
+
+    const hasOtherSeriesEvents = Boolean(
+      editingEvent.recurrenceGroupId &&
+        events.some(ev => ev.id !== editingEvent.id && ev.recurrenceGroupId === editingEvent.recurrenceGroupId)
+    );
+
+    if (hasOtherSeriesEvents) {
+      setPendingSeriesEdit({ original: editingEvent, updated });
+      return;
+    }
 
     onUpdateEvent?.(updated);
     setEditingEvent(null);
@@ -249,11 +316,13 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
       ? (listRange === '1day' ? '1day' : listRange === '3days' ? '3days' : 'list')
       : (currentViewMode === '3days' ? '3days' : '1day');
 
-  // Filter events by view window and category
+  // Filter events by view window and category (se showExpiredInList è attivo in Lista, include anche gli eventi passati)
   const filteredEvents = sortedEvents.filter(e => {
-    if (!isWithinCalendarViewWindow(e.start, activeWindowMode, refNow)) return false;
-    if (filterCategory === 'all') return true;
-    return e.category === filterCategory;
+    if (filterCategory !== 'all' && e.category !== filterCategory) return false;
+    if (effectiveDisplayMode === 'list' && showExpiredInList && activeWindowMode === 'list') {
+      return true;
+    }
+    return isWithinCalendarViewWindow(e.start, activeWindowMode, refNow);
   });
 
   // Filter todos by view window
@@ -278,8 +347,8 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     setRecurrenceFreq(freq);
     const yyyyMmDd = parseItalianDateToYyyyMmDd(newDate) || newDate;
     if (freq !== 'once') {
-      if (!recurrenceUntil) {
-        setRecurrenceUntil(getDefaultUntilDate(yyyyMmDd, freq));
+      if (!recurrenceUntil || !recurrenceUntilTouched) {
+        setRecurrenceUntil(formatItalianSlashDate(getDefaultUntilDate(yyyyMmDd, freq)));
       }
       if (freq === 'custom' && recurrenceWeekdays.length === 0 && yyyyMmDd) {
         const parsed = new Date(`${yyyyMmDd}T12:00:00`);
@@ -331,6 +400,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     setRecurrenceFreq('once');
     setRecurrenceWeekdays([]);
     setRecurrenceUntil('');
+    setRecurrenceUntilTouched(false);
     setShowAddModal(false);
   };
 
@@ -567,7 +637,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     effectiveDisplayMode === 'list'
       ? [
           ...filteredEvents
-            .filter((event) => !isEventExpired(event, refNow))
+            .filter((event) => showExpiredInList || !isEventExpired(event, refNow))
             .map((event): ListFeedItem => {
               const ms = event.start ? new Date(event.start).getTime() : Number.MAX_SAFE_INTEGER;
               return { kind: 'event', sortMs: isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms, event };
@@ -617,8 +687,11 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
   return (
     <div className="space-y-3 font-sans">
-      {/* Compact Calendar Bar: Range (1gg/3gg) - Layout (Calendario/Lista) - Category (Tutte) - Add (+) */}
-      <div className="flex items-center justify-between gap-1.5 flex-wrap px-0.5 select-none">
+      {/* Compact Sticky Calendar Bar: Range (1gg/3gg/Tutti) - Layout (Calendario/Lista + Scaduti) - Category (Tutte) - Add (+) */}
+      <div
+        data-testid="calendar-controls-bar"
+        className="sticky -top-3.5 z-20 bg-white/95 backdrop-blur-xs -mx-3.5 px-3.5 py-2 border-b border-slate-100 flex items-center justify-between gap-1.5 flex-wrap select-none"
+      >
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           {/* Range Selector: 1gg / 3gg / Tutti (Tutti disabilitato in modalità Calendario) */}
           <div
@@ -743,6 +816,25 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               <span>Lista</span>
             </button>
           </div>
+
+          {/* Toggle circolare solo a icona per mostrare eventi scaduti/passati in vista Lista */}
+          {effectiveDisplayMode === 'list' && (
+            <button
+              type="button"
+              data-testid="toggle-expired-list-button"
+              onClick={() => setShowExpiredInList(prev => !prev)}
+              aria-label="Mostra anche eventi scaduti"
+              title={showExpiredInList ? 'Nascondi eventi scaduti' : 'Mostra anche gli eventi passati'}
+              aria-pressed={showExpiredInList}
+              className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer ${
+                showExpiredInList
+                  ? 'bg-slate-700 text-white border-slate-700 shadow-2xs'
+                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <History size={13} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         {/* Category Filter + Add (+) Button */}
@@ -764,7 +856,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setShowAddModal(true)}
+            onClick={openAddModal}
             aria-label="Aggiungi evento"
             title="Aggiungi evento"
             className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-all duration-150 hover:scale-110 active:scale-90 shadow-xs"
@@ -794,18 +886,32 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 return (item.sortMs - todayRef.getTime()) > thirtyDaysMs;
               });
 
-              const renderItem = (item: ListFeedItem, idx: number, showSeparator: boolean, dayLabel: string) => {
+              const renderItem = (
+                item: ListFeedItem,
+                idx: number,
+                showSeparator: boolean,
+                dayLabel: string,
+                attachTodayAnchor: boolean
+              ) => {
                 if (item.kind === 'event') {
                   const evt = item.event;
+                  const expired = isEventExpired(evt, refNow);
                   const calHeader = formatCalendarEventHeader(evt.start, refNow);
                   const dateTimeHeader = formatEventDateTimeHeader(evt.start, evt.end);
                   const urgencyInfo = getUrgencyTheme(evt.start, refNow);
-                  const cardAccent = urgencyInfo.cardAccent;
-                  const relPillClass = urgencyInfo.pillClass;
+                  const cardAccent = expired
+                    ? 'border-slate-300 border-l-4 border-l-slate-400 bg-slate-100/90 text-slate-600'
+                    : urgencyInfo.cardAccent;
+                  const relPillClass = expired
+                    ? 'bg-slate-200 text-slate-700 border-slate-300'
+                    : urgencyInfo.pillClass;
                   const isExpanded = expandedEventIds.has(evt.id);
 
                   return (
                     <React.Fragment key={`evt-${evt.id}`}>
+                      {attachTodayAnchor && (
+                        <div ref={todayListAnchorRef} data-testid="list-today-anchor" className="scroll-mt-14" />
+                      )}
                       {showSeparator && (
                         <div
                           role="separator"
@@ -964,6 +1070,9 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
                 return (
                   <React.Fragment key={`todo-${todo.id}`}>
+                    {attachTodayAnchor && (
+                      <div ref={todayListAnchorRef} data-testid="list-today-anchor" className="scroll-mt-14" />
+                    )}
                     {showSeparator && (
                       <div
                         role="separator"
@@ -1144,6 +1253,8 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
               };
 
               let lastDayKey = '';
+              let todayAnchorPlaced = false;
+              const todayStartMs = todayRef.getTime();
               return (
                 <>
                   {regularListFeed.map((item, idx) => {
@@ -1152,8 +1263,15 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     if (isNewDay) {
                       lastDayKey = dayInfo.key;
                     }
-                    return renderItem(item, idx, isNewDay, dayInfo.label);
+                    const shouldAttachAnchor = !todayAnchorPlaced && item.sortMs >= todayStartMs;
+                    if (shouldAttachAnchor) {
+                      todayAnchorPlaced = true;
+                    }
+                    return renderItem(item, idx, isNewDay, dayInfo.label, shouldAttachAnchor);
                   })}
+                  {!todayAnchorPlaced && (
+                    <div ref={todayListAnchorRef} data-testid="list-today-anchor" className="scroll-mt-14" />
+                  )}
 
                   {/* Collapsible Section for items > 30gg: Prossimi mesi */}
                   {futureListFeed.length > 0 && (
@@ -1183,7 +1301,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                             if (isNewDay) {
                               lastDayKey = dayInfo.key;
                             }
-                            return renderItem(item, idx, isNewDay, dayInfo.label);
+                            return renderItem(item, idx, isNewDay, dayInfo.label, false);
                           })}
                         </div>
                       )}
@@ -1451,9 +1569,27 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                           .filter(Boolean)
                           .join(' · ');
 
+                        const expired = isEventExpired(evt, refNow);
+                        const gridStyle = expired
+                          ? 'bg-slate-100 border-slate-300 border-l-slate-400 text-slate-500 opacity-85'
+                          : getEventGridStyle(evt.category);
+                        const inlineStyle: React.CSSProperties = {
+                          top: `${topPx}px`,
+                          height: `${heightPx}px`,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                          ...(expired
+                            ? {
+                                backgroundImage:
+                                  'repeating-linear-gradient(-45deg, rgba(148,163,184,0.22), rgba(148,163,184,0.22) 6px, transparent 6px, transparent 12px)'
+                              }
+                            : {})
+                        };
+
                         return (
                           <div
                             key={evt.id}
+                            data-testid={expired ? 'calendar-grid-event-expired' : 'calendar-grid-event'}
                             role="button"
                             tabIndex={0}
                             onClick={() => openEditEvent(evt)}
@@ -1464,15 +1600,8 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                               }
                             }}
                             title={tooltipText}
-                            style={{
-                              top: `${topPx}px`,
-                              height: `${heightPx}px`,
-                              left: `calc(${leftPct}% + 2px)`,
-                              width: `calc(${widthPct}% - 4px)`
-                            }}
-                            className={`absolute z-[1] border border-l-4 rounded-md px-1.5 py-1 overflow-hidden cursor-pointer shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out flex flex-col justify-between ${getEventGridStyle(
-                              evt.category
-                            )}`}
+                            style={inlineStyle}
+                            className={`absolute z-[1] border border-l-4 rounded-md px-1.5 py-1 overflow-hidden cursor-pointer shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 ease-out flex flex-col justify-between ${gridStyle}`}
                           >
                             <div className="min-w-0">
                               <div className="flex items-center justify-between gap-1">
@@ -1645,9 +1774,18 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="05-11-26"
+                    placeholder="gg/mm/aa"
                     value={newDate}
-                    onChange={(e) => setNewDate(e.target.value)}
+                    onChange={(e) => {
+                      const formatted = autoFormatItalianDateSlashInput(e.target.value, newDate);
+                      setNewDate(formatted);
+                      if (!recurrenceUntilTouched) {
+                        const yyyyMmDd = parseItalianDateToYyyyMmDd(formatted);
+                        if (yyyyMmDd) {
+                          setRecurrenceUntil(formatItalianSlashDate(getDefaultUntilDate(yyyyMmDd, recurrenceFreq)));
+                        }
+                      }
+                    }}
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
@@ -1742,7 +1880,6 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                             <Repeat size={12} className="text-blue-700" aria-hidden="true" />
                             <span>Ripetizione</span>
                           </label>
-                          <span className="text-[10px] text-slate-500">Ogni quanto si deve ripetere?</span>
                         </div>
 
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -1807,13 +1944,17 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                               htmlFor="recurrence-until-input"
                               className="text-[11px] font-semibold text-slate-700 shrink-0"
                             >
-                              Fino a?
+                              Fino a..
                             </label>
                             <input
                               id="recurrence-until-input"
-                              type="date"
+                              type="text"
+                              placeholder="gg/mm/aa"
                               value={recurrenceUntil}
-                              onChange={(e) => setRecurrenceUntil(e.target.value)}
+                              onChange={(e) => {
+                                setRecurrenceUntilTouched(true);
+                                setRecurrenceUntil(autoFormatItalianDateSlashInput(e.target.value, recurrenceUntil));
+                              }}
                               className="flex-1 min-w-0 border border-slate-300 rounded px-2 py-1 text-xs font-mono bg-white text-slate-800 focus:outline-none focus:border-blue-500"
                             />
                           </div>
@@ -1930,13 +2071,13 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="min-w-0">
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data (gg-mm-aa) *</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Data (gg/mm/aa) *</label>
                   <input
                     type="text"
                     required
                     placeholder="05-11-26"
                     value={editEventDate}
-                    onChange={(e) => setEditEventDate(e.target.value)}
+                    onChange={(e) => setEditEventDate(autoFormatItalianDateSlashInput(e.target.value, editEventDate))}
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
@@ -2105,6 +2246,59 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Recurring Series Edit Confirmation Modal */}
+      {pendingSeriesEdit && (
+        <div
+          data-testid="series-edit-confirm-modal"
+          className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        >
+          <div className="bg-white rounded-xl shadow-xl max-w-xs w-full p-4 border border-slate-300 space-y-3">
+            <div className="flex items-center gap-2 text-slate-900">
+              <Repeat size={15} className="text-blue-600 shrink-0" aria-hidden="true" />
+              <h3 className="font-bold text-sm">Vuoi modificare solo questo evento?</h3>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Questo evento fa parte di una serie ricorrente. Scegli quali occorrenze aggiornare:
+            </p>
+            <div className="space-y-1.5 text-xs">
+              <button
+                type="button"
+                data-testid="series-edit-single-btn"
+                onClick={() => applySeriesEditWithScope('single')}
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 font-semibold text-left border border-slate-200 transition-colors cursor-pointer"
+              >
+                Questo evento
+              </button>
+              <button
+                type="button"
+                data-testid="series-edit-following-btn"
+                onClick={() => applySeriesEditWithScope('following')}
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 font-semibold text-left border border-slate-200 transition-colors cursor-pointer"
+              >
+                Tutti quelli successivi
+              </button>
+              <button
+                type="button"
+                data-testid="series-edit-all-btn"
+                onClick={() => applySeriesEditWithScope('all')}
+                className="w-full px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-left shadow-xs transition-colors cursor-pointer"
+              >
+                Tutti
+              </button>
+            </div>
+            <div className="pt-1 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPendingSeriesEdit(null)}
+                className="px-3 py-1 text-slate-500 hover:text-slate-700 text-xs font-medium cursor-pointer"
+              >
+                Annulla
+              </button>
+            </div>
           </div>
         </div>
       )}

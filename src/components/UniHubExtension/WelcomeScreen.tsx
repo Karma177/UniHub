@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import { Calendar, CheckSquare, ClipboardList, UserCheck, AlertCircle } from 'lucide-react';
 import { AuthCredentialsForm, SyncedPayloadData } from './AuthModal';
 import { CalendarEvent, TodoItem, ClipboardSnippet, CalendarSourceState } from '../../types';
+import { PomodoroSettings, PomodoroTask } from '../../utils/pomodoro';
 
 interface WelcomeScreenProps {
   events: CalendarEvent[];
   todos: TodoItem[];
   snippets: ClipboardSnippet[];
+  pomodoroTasks?: PomodoroTask[];
+  pomodoroSettings?: PomodoroSettings;
   sources: CalendarSourceState;
   geminiApiKey: string;
   onContinueAsGuest: () => void;
@@ -17,6 +20,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   events,
   todos,
   snippets,
+  pomodoroTasks,
+  pomodoroSettings,
   sources,
   geminiApiKey,
   onContinueAsGuest,
@@ -87,6 +92,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             events={events}
             todos={todos}
             snippets={snippets}
+            pomodoroTasks={pomodoroTasks}
+            pomodoroSettings={pomodoroSettings}
             sources={sources}
             geminiApiKey={geminiApiKey}
             onError={setErrorMsg}

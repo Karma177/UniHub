@@ -191,11 +191,13 @@ export async function logout(): Promise<void> {
 }
 
 export interface SyncPayload {
-  preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null };
+  preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null; pomodoro_settings?: string | null };
   authTokens?: Partial<CalendarSourceState & { google_connected?: number; teams_connected?: number }>;
   events?: CalendarEvent[];
   todos?: TodoItem[];
   snippets?: ClipboardSnippet[];
+  pomodoroTasks?: any[];
+  pomodoroSettings?: any;
 }
 
 export async function fetchRemoteSync(): Promise<any | null> {
@@ -244,7 +246,8 @@ export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> 
         location: ev.location || null,
         description: ev.description || null,
         allDay: Boolean(ev.allDay),
-        syncedWithGoogle: Boolean(ev.syncedWithGoogle || ev.syncToGoogle)
+        syncedWithGoogle: Boolean(ev.syncedWithGoogle || ev.syncToGoogle),
+        recurrenceGroupId: ev.recurrenceGroupId || ev.recurrence_group_id || null
       };
     });
 
@@ -268,8 +271,18 @@ export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> 
       copiedAt: sn.copiedAt || sn.createdAt || new Date().toISOString()
     }));
 
+    const formattedPomodoroTasks = payload.pomodoroTasks?.map((pt: any) => ({
+      id: String(pt.id || ''),
+      title: String(pt.title || 'Attività'),
+      linkedTodoId: pt.linkedTodoId || pt.linked_todo_id || null,
+      completedPomos: Math.max(0, Number(pt.completedPomos ?? pt.completed_pomos ?? 0)),
+      targetPomos: Math.max(1, Number(pt.targetPomos ?? pt.target_pomos ?? 1)),
+      completed: Boolean(pt.completed)
+    }));
+
     const body: any = {
       preferences: payload.preferences,
+      pomodoroSettings: payload.pomodoroSettings,
       authTokens: payload.authTokens ? {
         google_connected: payload.authTokens.googleConnected ? 1 : 0,
         google_account_email: payload.authTokens.googleAccountEmail || null,
@@ -280,7 +293,8 @@ export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> 
       } : undefined,
       events: formattedEvents,
       todos: formattedTodos,
-      snippets: formattedSnippets
+      snippets: formattedSnippets,
+      pomodoroTasks: formattedPomodoroTasks
     };
 
     const res = await fetch(`${baseUrl}/sync`, {

@@ -12,6 +12,11 @@ import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 import { getStorageItem, setStorageItem, getInitialStorageItem } from './utils/extensionStorage';
 import { updateLayoutModePreference } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
+import {
+  DEFAULT_POMODORO_SETTINGS,
+  type PomodoroSettings,
+  type PomodoroTask
+} from './utils/pomodoro';
 
 export const ExtensionApp: React.FC = () => {
   const isLoadedRef = useRef(false);
@@ -42,6 +47,13 @@ export const ExtensionApp: React.FC = () => {
   const [geminiApiKey, setGeminiApiKey] = useState<string>(() =>
     getInitialStorageItem('unihub_gemini_key', '')
   );
+  const [pomodoroTasks, setPomodoroTasks] = useState<PomodoroTask[]>(() =>
+    getInitialStorageItem('unihub_pomodoro_tasks', [])
+  );
+  const [pomodoroSettings, setPomodoroSettings] = useState<PomodoroSettings>(() => ({
+    ...DEFAULT_POMODORO_SETTINGS,
+    ...getInitialStorageItem('unihub_pomodoro_settings', DEFAULT_POMODORO_SETTINGS)
+  }));
 
   // Scanner state
   const [isScanning, setIsScanning] = useState(false);
@@ -60,7 +72,9 @@ export const ExtensionApp: React.FC = () => {
           savedTodos,
           savedSnippets,
           savedSources,
-          savedKey
+          savedKey,
+          savedPomodoroTasks,
+          savedPomodoroSettings
         ] = await Promise.all([
           getStorageItem('unihub_events', []),
           getStorageItem('unihub_notifications', []),
@@ -72,7 +86,9 @@ export const ExtensionApp: React.FC = () => {
             icsFeeds: [],
             unipiAgendaMockConnected: false
           }),
-          getStorageItem('unihub_gemini_key', '')
+          getStorageItem('unihub_gemini_key', ''),
+          getStorageItem('unihub_pomodoro_tasks', []),
+          getStorageItem('unihub_pomodoro_settings', DEFAULT_POMODORO_SETTINGS)
         ]);
 
         if (!isMounted) return;
@@ -85,6 +101,10 @@ export const ExtensionApp: React.FC = () => {
         if (savedSnippets) setSnippets(savedSnippets);
         if (savedSources) setSources(savedSources);
         if (savedKey !== undefined) setGeminiApiKey(savedKey);
+        if (savedPomodoroTasks) setPomodoroTasks(savedPomodoroTasks);
+        if (savedPomodoroSettings) {
+          setPomodoroSettings({ ...DEFAULT_POMODORO_SETTINGS, ...savedPomodoroSettings });
+        }
       } catch (err) {
         console.warn('[UniHub Extension] Storage load error:', err);
       } finally {
@@ -108,11 +128,15 @@ export const ExtensionApp: React.FC = () => {
     snippets,
     sources,
     geminiApiKey,
+    pomodoroTasks,
+    pomodoroSettings,
     setEvents,
     setTodos,
     setSnippets,
     setSources,
-    setGeminiApiKey
+    setGeminiApiKey,
+    setPomodoroTasks,
+    setPomodoroSettings
   });
 
   // Save changes only when user interacts and storage has been loaded
@@ -145,6 +169,16 @@ export const ExtensionApp: React.FC = () => {
     if (!isLoadedRef.current) return;
     setStorageItem('unihub_gemini_key', geminiApiKey);
   }, [geminiApiKey]);
+
+  useEffect(() => {
+    if (!isLoadedRef.current) return;
+    setStorageItem('unihub_pomodoro_tasks', pomodoroTasks);
+  }, [pomodoroTasks]);
+
+  useEffect(() => {
+    if (!isLoadedRef.current) return;
+    setStorageItem('unihub_pomodoro_settings', pomodoroSettings);
+  }, [pomodoroSettings]);
 
   // Periodic Auto-Sync every 15 minutes
   useEffect(() => {
@@ -515,6 +549,10 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
           setScanResult={setScanResult}
           geminiApiKey={geminiApiKey}
           setGeminiApiKey={setGeminiApiKey}
+          pomodoroTasks={pomodoroTasks}
+          setPomodoroTasks={setPomodoroTasks}
+          pomodoroSettings={pomodoroSettings}
+          setPomodoroSettings={setPomodoroSettings}
           onToastMessage={showToast}
           onTogglePopout={handleTogglePopout}
           isPopup={isPopup}

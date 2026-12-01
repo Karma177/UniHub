@@ -39,7 +39,8 @@ export interface DbCalendarEvent {
   id: string;
   user_id: string;
   title: string;
-  start_date: string;
+  course?: string | null;
+  start_date: string | null;
   end_date: string | null;
   category: string;
   source: string;
@@ -96,6 +97,11 @@ export class DatabaseManager {
     if (fs.existsSync(schemaPath)) {
       const sql = fs.readFileSync(schemaPath, 'utf-8');
       this.db.exec(sql);
+      // Migrazione sicura per database esistenti privi della colonna course in calendar_events
+      const cols = this.db.prepare('PRAGMA table_info(calendar_events)').all() as Array<{ name: string }>;
+      if (!cols.some(c => c.name === 'course')) {
+        this.db.exec('ALTER TABLE calendar_events ADD COLUMN course TEXT');
+      }
     } else {
       throw new Error(`Schema file non trovato in: ${schemaPath}`);
     }
@@ -285,6 +291,18 @@ export class DatabaseManager {
     };
   }
 
+  /** Rimuove dal DB i record dell'utente non più presenti nello snapshot inviato dal client. */
+  private deleteRemovedRows(table: 'calendar_events' | 'todo_items' | 'clipboard_snippets', userId: string, keepIds: Set<string>): void {
+    const existing = this.db.prepare(`SELECT id FROM ${table} WHERE user_id = ?`).all(userId) as Array<{ id: string }>;
+    if (existing.length === 0) return;
+    const delStmt = this.db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND id = ?`);
+    for (const row of existing) {
+      if (!keepIds.has(row.id)) {
+        delStmt.run(userId, row.id);
+      }
+    }
+  }
+
   syncUserData(userId: string, data: {
     preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null };
     authTokens?: Partial<Omit<DbUserAuthTokens, 'user_id' | 'updated_at'>>;
@@ -294,137 +312,157 @@ export class DatabaseManager {
   }) {
     const now = new Date().toISOString();
 
-    if (data.preferences) {
-      this.upsertPreferences(userId, data.preferences);
-    }
-
-    if (data.authTokens) {
-      this.upsertAuthTokens(userId, data.authTokens);
-    }
-
-    if (data.events && Array.isArray(data.events)) {
-      const upsertEvent = this.db.prepare(`
-        INSERT INTO calendar_events (id, user_id, title, start_date, end_date, category, source, source_id, location, description, all_day, synced_with_google, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(user_id, id) DO UPDATE SET
-          title = excluded.title,
-          start_date = excluded.start_date,
-          end_date = excluded.end_date,
-          category = excluded.category,
-          source = excluded.source,
-          source_id = excluded.source_id,
-          location = excluded.location,
-          description = excluded.description,
-          all_day = excluded.all_day,
-          synced_with_google = excluded.synced_with_google,
-          updated_at = excluded.updated_at
-      `);
-      for (const ev of data.events) {
-        if (!ev) continue;
-        const evId = String(ev.id || ('ev_' + Math.random().toString(36).substring(2, 9)));
-        const titleVal = String(ev.title || ev.text || 'Senza titolo');
-        const startVal = ev.start !== undefined ? ev.start : (ev.startDate !== undefined ? ev.startDate : (ev.start_date !== undefined ? ev.start_date : null));
-        const endVal = ev.end !== undefined ? ev.end : (ev.endDate !== undefined ? ev.endDate : (ev.end_date !== undefined ? ev.end_date : null));
-        const catVal = String(ev.category || 'altro');
-        const srcVal = String(ev.source || 'unihub');
-        const srcIdVal = ev.sourceId || ev.source_id || null;
-        const locVal = ev.location || null;
-        const descVal = ev.description || null;
-        const allDayVal = ev.allDay ? 1 : 0;
-        const syncGoogleVal = (ev.syncedWithGoogle || ev.syncToGoogle) ? 1 : 0;
-
-        upsertEvent.run(
-          evId,
-          userId,
-          titleVal,
-          startVal,
-          endVal,
-          catVal,
-          srcVal,
-          srcIdVal,
-          locVal,
-          descVal,
-          allDayVal,
-          syncGoogleVal,
-          now,
-          now
-        );
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (data.preferences) {
+        this.upsertPreferences(userId, data.preferences);
       }
-    }
 
-    if (data.todos && Array.isArray(data.todos)) {
-      const upsertTodo = this.db.prepare(`
-        INSERT INTO todo_items (id, user_id, title, category, due_date, priority, completed, course, description, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(user_id, id) DO UPDATE SET
-          title = excluded.title,
-          category = excluded.category,
-          due_date = excluded.due_date,
-          priority = excluded.priority,
-          completed = excluded.completed,
-          course = excluded.course,
-          description = excluded.description,
-          updated_at = excluded.updated_at
-      `);
-      for (const todo of data.todos) {
-        if (!todo) continue;
-        const todoId = String(todo.id || ('td_' + Math.random().toString(36).substring(2, 9)));
-        const titleVal = String(todo.title || todo.text || 'Attività');
-        const catVal = String(todo.category || 'altro');
-        const dueVal = todo.dueDate || todo.due_date || null;
-        const prioVal = (todo.priority === 'alta' || todo.priority === 'media' || todo.priority === 'bassa')
-          ? todo.priority
-          : 'media';
-        const compVal = todo.completed ? 1 : 0;
-        const courseVal = todo.course || null;
-        const descVal = todo.description || null;
-
-        upsertTodo.run(
-          todoId,
-          userId,
-          titleVal,
-          catVal,
-          dueVal,
-          prioVal,
-          compVal,
-          courseVal,
-          descVal,
-          now,
-          now
-        );
+      if (data.authTokens) {
+        this.upsertAuthTokens(userId, data.authTokens);
       }
-    }
 
-    if (data.snippets && Array.isArray(data.snippets)) {
-      const upsertSnippet = this.db.prepare(`
-        INSERT INTO clipboard_snippets (id, user_id, title, text, category, source_url, copied_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(user_id, id) DO UPDATE SET
-          title = excluded.title,
-          text = excluded.text,
-          category = excluded.category,
-          source_url = excluded.source_url,
-          copied_at = excluded.copied_at
-      `);
-      for (const snip of data.snippets) {
-        if (!snip) continue;
-        const snipId = String(snip.id || ('sn_' + Math.random().toString(36).substring(2, 9)));
-        const titleVal = String(snip.title || snip.label || 'Appunto');
-        const textVal = String(snip.text || '');
-        const catVal = String(snip.category || 'Appunti');
-        const srcUrlVal = snip.sourceUrl || snip.source_url || null;
-        const copiedVal = snip.copiedAt || snip.createdAt || now;
+      if (data.events && Array.isArray(data.events)) {
+        const upsertEvent = this.db.prepare(`
+          INSERT INTO calendar_events (id, user_id, title, course, start_date, end_date, category, source, source_id, location, description, all_day, synced_with_google, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, id) DO UPDATE SET
+            title = excluded.title,
+            course = excluded.course,
+            start_date = excluded.start_date,
+            end_date = excluded.end_date,
+            category = excluded.category,
+            source = excluded.source,
+            source_id = excluded.source_id,
+            location = excluded.location,
+            description = excluded.description,
+            all_day = excluded.all_day,
+            synced_with_google = excluded.synced_with_google,
+            updated_at = excluded.updated_at
+        `);
+        const keepEventIds = new Set<string>();
+        for (const ev of data.events) {
+          if (!ev) continue;
+          const evId = String(ev.id || ('ev_' + Math.random().toString(36).substring(2, 9)));
+          keepEventIds.add(evId);
+          const titleVal = String(ev.title || ev.text || 'Senza titolo');
+          const courseVal = ev.course || null;
+          const startVal = ev.start !== undefined ? ev.start : (ev.startDate !== undefined ? ev.startDate : (ev.start_date !== undefined ? ev.start_date : null));
+          const endVal = ev.end !== undefined ? ev.end : (ev.endDate !== undefined ? ev.endDate : (ev.end_date !== undefined ? ev.end_date : null));
+          const catVal = String(ev.category || 'altro');
+          const srcVal = String(ev.source || 'unihub');
+          const srcIdVal = ev.sourceId || ev.source_id || null;
+          const locVal = ev.location || null;
+          const descVal = ev.description || null;
+          const allDayVal = ev.allDay ? 1 : 0;
+          const syncGoogleVal = (ev.syncedWithGoogle || ev.syncToGoogle) ? 1 : 0;
 
-        upsertSnippet.run(
-          snipId,
-          userId,
-          titleVal,
-          textVal,
-          catVal,
-          srcUrlVal,
-          copiedVal
-        );
+          upsertEvent.run(
+            evId,
+            userId,
+            titleVal,
+            courseVal,
+            startVal,
+            endVal,
+            catVal,
+            srcVal,
+            srcIdVal,
+            locVal,
+            descVal,
+            allDayVal,
+            syncGoogleVal,
+            now,
+            now
+          );
+        }
+        this.deleteRemovedRows('calendar_events', userId, keepEventIds);
       }
+
+      if (data.todos && Array.isArray(data.todos)) {
+        const upsertTodo = this.db.prepare(`
+          INSERT INTO todo_items (id, user_id, title, category, due_date, priority, completed, course, description, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, id) DO UPDATE SET
+            title = excluded.title,
+            category = excluded.category,
+            due_date = excluded.due_date,
+            priority = excluded.priority,
+            completed = excluded.completed,
+            course = excluded.course,
+            description = excluded.description,
+            updated_at = excluded.updated_at
+        `);
+        const keepTodoIds = new Set<string>();
+        for (const todo of data.todos) {
+          if (!todo) continue;
+          const todoId = String(todo.id || ('td_' + Math.random().toString(36).substring(2, 9)));
+          keepTodoIds.add(todoId);
+          const titleVal = String(todo.title || todo.text || 'Attività');
+          const catVal = String(todo.category || 'altro');
+          const dueVal = todo.dueDate || todo.due_date || null;
+          const prioVal = (todo.priority === 'alta' || todo.priority === 'media' || todo.priority === 'bassa')
+            ? todo.priority
+            : 'media';
+          const compVal = todo.completed ? 1 : 0;
+          const courseVal = todo.course || null;
+          const descVal = todo.description || null;
+
+          upsertTodo.run(
+            todoId,
+            userId,
+            titleVal,
+            catVal,
+            dueVal,
+            prioVal,
+            compVal,
+            courseVal,
+            descVal,
+            now,
+            now
+          );
+        }
+        this.deleteRemovedRows('todo_items', userId, keepTodoIds);
+      }
+
+      if (data.snippets && Array.isArray(data.snippets)) {
+        const upsertSnippet = this.db.prepare(`
+          INSERT INTO clipboard_snippets (id, user_id, title, text, category, source_url, copied_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, id) DO UPDATE SET
+            title = excluded.title,
+            text = excluded.text,
+            category = excluded.category,
+            source_url = excluded.source_url,
+            copied_at = excluded.copied_at
+        `);
+        const keepSnippetIds = new Set<string>();
+        for (const snip of data.snippets) {
+          if (!snip) continue;
+          const snipId = String(snip.id || ('sn_' + Math.random().toString(36).substring(2, 9)));
+          keepSnippetIds.add(snipId);
+          const titleVal = String(snip.title || snip.label || 'Appunto');
+          const textVal = String(snip.text || '');
+          const catVal = String(snip.category || 'Appunti');
+          const srcUrlVal = snip.sourceUrl || snip.source_url || null;
+          const copiedVal = snip.copiedAt || snip.createdAt || now;
+
+          upsertSnippet.run(
+            snipId,
+            userId,
+            titleVal,
+            textVal,
+            catVal,
+            srcUrlVal,
+            copiedVal
+          );
+        }
+        this.deleteRemovedRows('clipboard_snippets', userId, keepSnippetIds);
+      }
+
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
     }
 
     return this.getSyncData(userId);

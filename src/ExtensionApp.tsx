@@ -16,10 +16,11 @@ import {
 } from './data/mockData';
 import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
 import { getStorageItem, setStorageItem, getInitialStorageItem } from './utils/extensionStorage';
-import { getAuthToken, fetchRemoteSync } from './utils/apiClient';
+import { useAutoCloudSync } from './utils/useCloudSync';
 
 export const ExtensionApp: React.FC = () => {
   const isLoadedRef = useRef(false);
+  const [isLocalReady, setIsLocalReady] = useState(false);
 
   // State with cross-browser extension storage + localStorage
   const [events, setEvents] = useState<CalendarEvent[]>(() =>
@@ -89,25 +90,12 @@ export const ExtensionApp: React.FC = () => {
         if (savedSnippets) setSnippets(savedSnippets);
         if (savedSources) setSources(savedSources);
         if (savedKey !== undefined) setGeminiApiKey(savedKey);
-
-        // Se l'utente è autenticato, ripristina automaticamente i dati dal database
-        try {
-          const token = await getAuthToken();
-          if (token) {
-            const remote = await fetchRemoteSync();
-            if (remote && isMounted) {
-              if (remote.events && remote.events.length > 0) setEvents(remote.events);
-              if (remote.todos && remote.todos.length > 0) setTodos(remote.todos);
-              if (remote.snippets && remote.snippets.length > 0) setSnippets(remote.snippets);
-              if (remote.preferences?.gemini_api_key) setGeminiApiKey(remote.preferences.gemini_api_key);
-            }
-          }
-        } catch {}
       } catch (err) {
         console.warn('[UniHub Extension] Storage load error:', err);
       } finally {
         if (isMounted) {
           isLoadedRef.current = true;
+          setIsLocalReady(true);
         }
       }
     })();
@@ -116,6 +104,21 @@ export const ExtensionApp: React.FC = () => {
       isMounted = false;
     };
   }, []);
+
+  // Auto-ripristino all'avvio e auto-salvataggio ad ogni modifica da loggato
+  useAutoCloudSync({
+    isLocalReady,
+    events,
+    todos,
+    snippets,
+    sources,
+    geminiApiKey,
+    setEvents,
+    setTodos,
+    setSnippets,
+    setSources,
+    setGeminiApiKey
+  });
 
   // Save changes only when user interacts and storage has been loaded
   useEffect(() => {

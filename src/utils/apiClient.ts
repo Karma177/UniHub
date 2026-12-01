@@ -166,6 +166,10 @@ export async function fetchRemoteSync(): Promise<any | null> {
     const res = await fetch(`${baseUrl}/sync`, {
       headers: { Authorization: `Bearer ${token}` }
     });
+    if (res.status === 401) {
+      await clearAuthToken();
+      return null;
+    }
     if (!res.ok) return null;
     return await parseJsonResponse(res, 'Errore sync');
   } catch {
@@ -175,7 +179,9 @@ export async function fetchRemoteSync(): Promise<any | null> {
 
 export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> {
   const token = await getAuthToken();
-  if (!token) return null;
+  if (!token) {
+    throw new Error('Sessione non attiva o scaduta. Effettua nuovamente il login.');
+  }
 
   const baseUrl = getApiBaseUrl();
   try {
@@ -245,9 +251,14 @@ export async function pushRemoteSync(payload: SyncPayload): Promise<any | null> 
       body: JSON.stringify(body)
     });
 
+    if (res.status === 401) {
+      await clearAuthToken();
+      throw new Error('Sessione scaduta o non valida. Effettua nuovamente il login.');
+    }
+
     if (!res.ok) {
       const err = await parseJsonResponse(res, 'Errore sync');
-      throw new Error(err.message || 'Errore salvataggio sync');
+      throw new Error(err.message || err.error || 'Errore salvataggio sync');
     }
     const result = await parseJsonResponse(res, 'Errore sync');
     return result.data;

@@ -36,6 +36,7 @@ interface AuthModalProps {
   snippets: ClipboardSnippet[];
   sources: CalendarSourceState;
   geminiApiKey: string;
+  onAuthStatusChange?: (isLoggedIn: boolean) => void;
   onDataSynced?: (data: {
     events?: CalendarEvent[];
     todos?: TodoItem[];
@@ -53,6 +54,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   snippets,
   sources,
   geminiApiKey,
+  onAuthStatusChange,
   onDataSynced
 }) => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
@@ -69,12 +71,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Sync state
   const [isSyncing, setIsSyncing] = useState(false);
   const [layoutMode, setLayoutMode] = useState<'sidebar' | 'floating'>('sidebar');
+  const [remoteCounts, setRemoteCounts] = useState<{ events: number; todos: number; snippets: number } | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       loadProfile();
     }
   }, [isOpen]);
+
+  const updateCountsFromData = (data: any) => {
+    if (!data) return;
+    setRemoteCounts({
+      events: Array.isArray(data.events) ? data.events.length : 0,
+      todos: Array.isArray(data.todos) ? data.todos.length : 0,
+      snippets: Array.isArray(data.snippets) ? data.snippets.length : 0
+    });
+  };
 
   const loadProfile = async () => {
     setIsLoading(true);
@@ -83,14 +95,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const profile = await getProfile();
       if (profile && profile.user) {
         setCurrentUser(profile.user);
+        onAuthStatusChange?.(true);
         if (profile.preferences?.layout_mode) {
           setLayoutMode(profile.preferences.layout_mode === 'floating' ? 'floating' : 'sidebar');
         }
+        const remote = await fetchRemoteSync();
+        if (remote) {
+          updateCountsFromData(remote);
+        }
       } else {
         setCurrentUser(null);
+        setRemoteCounts(null);
+        onAuthStatusChange?.(false);
       }
     } catch {
       setCurrentUser(null);
+      setRemoteCounts(null);
+      onAuthStatusChange?.(false);
     } finally {
       setIsLoading(false);
     }
@@ -104,6 +125,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await login(username, password);
       setCurrentUser(res.user);
+      onAuthStatusChange?.(true);
 
       // 1. Controlla se l'utente ha già dati salvati nel database remoto
       const remoteSync = await fetchRemoteSync();
@@ -114,6 +136,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       );
 
       if (hasRemoteData) {
+        updateCountsFromData(remoteSync);
         // Ripristina i dati del database nel client
         if (onDataSynced) {
           onDataSynced(remoteSync);
@@ -121,13 +144,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setSuccessMsg(`Accesso effettuato! Ripristinati ${remoteSync.events?.length || 0} eventi e ${remoteSync.todos?.length || 0} to-do dal database.`);
       } else {
         // Se il database è vuoto per questo utente, carica i dati locali
-        await pushRemoteSync({
+        const pushed = await pushRemoteSync({
           preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
           authTokens: sources,
           events,
           todos,
           snippets
         });
+        updateCountsFromData(pushed);
         setSuccessMsg(`Accesso effettuato! Dati locali sincronizzati con successo nel cloud.`);
       }
     } catch (err: any) {
@@ -145,15 +169,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await register(username, password, email || undefined);
       setCurrentUser(res.user);
+      onAuthStatusChange?.(true);
       
       // Inizializza il nuovo account con i dati locali attuali
-      await pushRemoteSync({
+      const pushed = await pushRemoteSync({
         preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
         authTokens: sources,
         events,
         todos,
         snippets
       });
+      updateCountsFromData(pushed);
 
       setSuccessMsg(`Account creato con successo! Benvenuto, ${res.user.username}!`);
     } catch (err: any) {
@@ -181,6 +207,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       });
 
       setCurrentUser(res.user);
+      onAuthStatusChange?.(true);
 
       // Verifica dati remoti
       const remoteSync = await fetchRemoteSync();
@@ -191,16 +218,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       );
 
       if (hasRemoteData && onDataSynced) {
+        updateCountsFromData(remoteSync);
         onDataSynced(remoteSync);
         setSuccessMsg(`Connesso via Google! Dati ripristinati dal cloud.`);
       } else {
-        await pushRemoteSync({
+        const pushed = await pushRemoteSync({
           preferences: { layout_mode: layoutMode, gemini_api_key: geminiApiKey || null },
           authTokens: sources,
           events,
           todos,
           snippets
         });
+        updateCountsFromData(pushed);
         setSuccessMsg(`Connesso via Google come ${res.user.email || res.user.username}!`);
       }
     } catch (err: any) {
@@ -215,6 +244,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       await logout();
       setCurrentUser(null);
+      setRemoteCounts(null);
+      onAuthStatusChange?.(false);
       setSuccessMsg('Disconnesso con successo.');
     } catch (err: any) {
       setErrorMsg(err.message || 'Errore durante la disconnessione');
@@ -227,13 +258,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handlePullFromDatabase = async () => {
     setIsSyncing(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
     try {
       const remoteData = await fetchRemoteSync();
       if (remoteData && onDataSynced) {
+        updateCountsFromData(remoteData);
         onDataSynced(remoteData);
         setSuccessMsg(`Ripristinati ${remoteData.events?.length || 0} eventi e ${remoteData.todos?.length || 0} to-do dal database!`);
       } else {
-        setErrorMsg('Nessun dato trovato nel database.');
+        setErrorMsg('Sessione scaduta o nessun dato trovato nel database.');
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Errore durante il recupero dei dati');
@@ -242,10 +275,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // Salva i dati locali attuali nel Database
+  // Salva i dati locali attuali nel Database (incluse aggiunte, modifiche ed eliminazioni)
   const handlePushToDatabase = async () => {
     setIsSyncing(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
     try {
       const syncResult = await pushRemoteSync({
         preferences: {
@@ -258,10 +292,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         snippets
       });
 
-      if (syncResult && onDataSynced) {
+      if (!syncResult) {
+        throw new Error('Risposta non valida dal server durante il salvataggio.');
+      }
+
+      updateCountsFromData(syncResult);
+      if (onDataSynced) {
         onDataSynced(syncResult);
       }
-      setSuccessMsg('Dati locali salvati con successo nel database!');
+      setSuccessMsg(
+        `Salvati nel DB: ${syncResult.events?.length ?? 0} eventi, ${syncResult.todos?.length ?? 0} to-do, ${syncResult.snippets?.length ?? 0} appunti.`
+      );
     } catch (err: any) {
       setErrorMsg(err.message || 'Errore di salvataggio nel database');
     } finally {
@@ -387,13 +428,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
-              {/* Statistiche dati locali */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-2 text-xs">
+              {/* Statistiche dati locali vs Database */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-2.5 text-xs">
                 <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Dati attualmente presenti su questo dispositivo:</span>
+                  <span>Su questo dispositivo (locali):</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center pt-1">
+                <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
                     <div className="font-bold text-slate-800 dark:text-slate-100">{events.length}</div>
                     <div className="text-[11px] text-slate-500">Eventi</div>
@@ -407,6 +448,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <div className="text-[11px] text-slate-500">Appunti</div>
                   </div>
                 </div>
+
+                {remoteCounts && (
+                  <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
+                    <span className="flex items-center gap-1 font-medium">
+                      <Database className="w-3 h-3 text-blue-500" />
+                      Nel database:
+                    </span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {remoteCounts.events} eventi · {remoteCounts.todos} to-do · {remoteCounts.snippets} appunti
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Azioni di Sincronizzazione: Ripristina o Salva */}

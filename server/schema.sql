@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS calendar_events (
     id TEXT NOT NULL,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
+    course TEXT,
     start_date TEXT, -- ISO string (opzionale se l'evento è senza data/unscheduled)
     end_date TEXT,
     category TEXT NOT NULL,

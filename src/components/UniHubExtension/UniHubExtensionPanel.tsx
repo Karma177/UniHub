@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { UniHubHeader, ExtensionView } from './UniHubHeader';
 import { UnifiedCalendarView } from './UnifiedCalendarView';
 import { UnifiedNotificationsView } from './UnifiedNotificationsView';
@@ -8,6 +8,7 @@ import { SourcesModal } from './SourcesModal';
 import { AuthModal } from './AuthModal';
 import { AiScanReviewModal } from './AiScanReviewModal';
 import { syncEventToGoogleCalendar } from '../../utils/googleCalendar';
+import { getAuthToken } from '../../utils/apiClient';
 import {
   CalendarEvent,
   UnifiedNotification,
@@ -67,6 +68,11 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   const [activeScreen, setActiveScreen] = useState<ExtensionView>('calendar');
   const [showSourcesModal, setShowSourcesModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  useEffect(() => {
+    getAuthToken().then(token => setIsLoggedIn(Boolean(token))).catch(() => {});
+  }, []);
 
   // Filter out any Alice or Valutami notifications
   const allowedNotifications = notifications.filter(
@@ -318,6 +324,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
         onTogglePopout={onTogglePopout}
         isPopup={isPopup}
         onOpenAuth={() => setShowAuthModal(true)}
+        isLoggedIn={isLoggedIn}
       />
 
       {/* Main Screen Content Body */}
@@ -396,6 +403,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           snippets={snippets}
           sources={sources}
           geminiApiKey={geminiApiKey}
+          onAuthStatusChange={setIsLoggedIn}
           onDataSynced={(data) => {
             if (data.events) {
               setEvents(data.events);
@@ -409,20 +417,24 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
               setSnippets(data.snippets);
               try { localStorage.setItem('unihub_snippets', JSON.stringify(data.snippets)); } catch {}
             }
-            if (data.preferences?.gemini_api_key) {
-              setGeminiApiKey(data.preferences.gemini_api_key);
-              try { localStorage.setItem('unihub_gemini_key', data.preferences.gemini_api_key); } catch {}
+            if (data.preferences?.gemini_api_key !== undefined) {
+              const keyVal = data.preferences.gemini_api_key || '';
+              setGeminiApiKey(keyVal);
+              try { localStorage.setItem('unihub_gemini_key', keyVal); } catch {}
             }
             if (data.authTokens) {
-              setSources(prev => ({
-                ...prev,
-                googleConnected: Boolean(data.authTokens.google_connected),
-                googleAccountEmail: data.authTokens.google_account_email || undefined,
-                googleAccessToken: data.authTokens.google_access_token || undefined,
-                unipiAgendaMockConnected: Boolean(data.authTokens.unipi_agenda_connected),
-                icsFeeds: data.authTokens.ics_feeds || prev.icsFeeds
-              }));
-              try { localStorage.setItem('unihub_sources', JSON.stringify(data.authTokens)); } catch {}
+              setSources(prev => {
+                const next: CalendarSourceState = {
+                  ...prev,
+                  googleConnected: Boolean(data.authTokens.google_connected),
+                  googleAccountEmail: data.authTokens.google_account_email || undefined,
+                  googleAccessToken: data.authTokens.google_access_token || undefined,
+                  unipiAgendaMockConnected: Boolean(data.authTokens.unipi_agenda_connected),
+                  icsFeeds: Array.isArray(data.authTokens.ics_feeds) ? data.authTokens.ics_feeds : prev.icsFeeds
+                };
+                try { localStorage.setItem('unihub_sources', JSON.stringify(next)); } catch {}
+                return next;
+              });
             }
             onToastMessage('Dati sincronizzati con il database!');
           }}

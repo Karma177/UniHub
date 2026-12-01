@@ -2105,6 +2105,47 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.strictEqual(restoredSync.body.snippets.length, 1, 'Must restore all saved snippets on relogin');
   assert.strictEqual(restoredSync.body.snippets[0].label, 'Codice Teams Fisica');
   console.log('  ✓ 14k: Relogin data restore (wipe local -> relogin -> complete restore from DB) verified.');
+
+  // 14l: Modifica, aggiunta ed eliminazione eventi dal DB (snapshot sync completo)
+  const modSync1 = await simulateRequest(
+    'POST',
+    '/api/sync',
+    {
+      events: [
+        {
+          id: 'w-ev-1',
+          title: 'Lezione Fisica Generale II (Aggiornata)',
+          course: 'Fisica II',
+          start: '2026-12-01T10:30:00Z',
+          category: 'lezione',
+          source: 'unihub'
+        }
+      ],
+      todos: [],
+      snippets: []
+    },
+    newSessionToken
+  );
+  assert.strictEqual(modSync1.status, 200);
+  assert.strictEqual(modSync1.body.data.events.length, 1, 'Deleting w-ev-2 and pushing must reduce DB count from 2 to 1');
+  assert.strictEqual(modSync1.body.data.events[0].title, 'Lezione Fisica Generale II (Aggiornata)');
+  assert.strictEqual(modSync1.body.data.events[0].course, 'Fisica II', 'Event course field must persist in DB');
+  assert.strictEqual(modSync1.body.data.todos.length, 0, 'Deleting todos and pushing must clear DB todos');
+  assert.strictEqual(modSync1.body.data.snippets.length, 0, 'Deleting snippets and pushing must clear DB snippets');
+
+  const clearEventsSync = await simulateRequest(
+    'POST',
+    '/api/sync',
+    { events: [], todos: [], snippets: [] },
+    newSessionToken
+  );
+  assert.strictEqual(clearEventsSync.status, 200);
+  assert.strictEqual(clearEventsSync.body.data.events.length, 0, 'Clearing all events and pushing must empty calendar_events in DB');
+
+  const verifyAfterClear = await simulateRequest('GET', '/api/sync', undefined, newSessionToken);
+  assert.strictEqual(verifyAfterClear.status, 200);
+  assert.strictEqual(verifyAfterClear.body.events.length, 0, 'GET /api/sync must confirm 0 events remain in DB');
+  console.log('  ✓ 14l: Event/todo/snippet modification, course persistence, and deletion sync verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

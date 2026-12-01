@@ -17,13 +17,20 @@ import {
   parseItalianDateTimeInput,
   parseItalianDateToYyyyMmDd
 } from '../../utils/timeUtils';
-import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, AlertTriangle, GraduationCap, Clock, Users, FileCheck } from 'lucide-react';
+import {
+  RecurrenceFrequency,
+  ITALIAN_WEEKDAY_OPTIONS,
+  getDefaultUntilDate,
+  generateRecurringEvents
+} from '../../utils/recurrenceUtils';
+import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, AlertTriangle, GraduationCap, Clock, Users, FileCheck, Repeat, SlidersHorizontal } from 'lucide-react';
 
 export type { CalendarViewMode };
 
 export interface UnifiedCalendarViewProps {
   events: CalendarEvent[];
   onAddEvent: (event: CalendarEvent) => void;
+  onAddEvents?: (events: CalendarEvent[]) => void;
   onDeleteEvent: (id: string) => void;
   onUpdateEvent?: (event: CalendarEvent) => void;
   todos?: TodoItem[];
@@ -70,6 +77,7 @@ function formatDateTimeLocalForInput(iso?: string | null): string {
 export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   events,
   onAddEvent,
+  onAddEvents,
   onDeleteEvent,
   onUpdateEvent,
   todos = [],
@@ -122,6 +130,10 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const [newLocation, setNewLocation] = useState('');
   const [newCategory, setNewCategory] = useState<EventCategory>('lezione');
   const [customDurationOpen, setCustomDurationOpen] = useState(false);
+  const [advancedAddMode, setAdvancedAddMode] = useState(false);
+  const [recurrenceFreq, setRecurrenceFreq] = useState<RecurrenceFrequency>('once');
+  const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([]);
+  const [recurrenceUntil, setRecurrenceUntil] = useState('');
   const [editCustomDurationOpen, setEditCustomDurationOpen] = useState(false);
   const timeGridScrollRef = useRef<HTMLDivElement>(null);
 
@@ -256,29 +268,69 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     return isWithinCalendarViewWindow(t.dueDate, activeWindowMode, refNow);
   });
 
+  const toggleRecurrenceWeekday = (dayValue: number) => {
+    setRecurrenceWeekdays(prev =>
+      prev.includes(dayValue) ? prev.filter(d => d !== dayValue) : [...prev, dayValue]
+    );
+  };
+
+  const handleSelectRecurrenceFreq = (freq: RecurrenceFrequency) => {
+    setRecurrenceFreq(freq);
+    const yyyyMmDd = parseItalianDateToYyyyMmDd(newDate) || newDate;
+    if (freq !== 'once') {
+      if (!recurrenceUntil) {
+        setRecurrenceUntil(getDefaultUntilDate(yyyyMmDd, freq));
+      }
+      if (freq === 'custom' && recurrenceWeekdays.length === 0 && yyyyMmDd) {
+        const parsed = new Date(`${yyyyMmDd}T12:00:00`);
+        if (!isNaN(parsed.getTime())) {
+          setRecurrenceWeekdays([parsed.getDay()]);
+        }
+      }
+    }
+  };
+
   const handleCreateEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle || !newDate) return;
 
     const yyyyMmDd = parseItalianDateToYyyyMmDd(newDate) || newDate;
-    const startIso = new Date(`${yyyyMmDd}T${newStartTime}:00`).toISOString();
-    const endIso = new Date(`${yyyyMmDd}T${newEndTime}:00`).toISOString();
+    const untilYyyyMmDd = recurrenceUntil
+      ? (parseItalianDateToYyyyMmDd(recurrenceUntil) || recurrenceUntil)
+      : undefined;
 
-    const created: CalendarEvent = {
-      id: 'manual-' + Math.random().toString(36).substring(2, 9),
+    const createdList = generateRecurringEvents({
       title: newTitle,
-      course: newCourse || 'Personale',
-      start: startIso,
-      end: endIso,
-      location: newLocation || 'Università di Pisa',
+      course: newCourse,
+      location: newLocation,
       category: newCategory,
-      source: 'unihub'
-    };
+      startDate: yyyyMmDd,
+      startTime: newStartTime,
+      endTime: newEndTime,
+      recurrence: advancedAddMode
+        ? {
+            frequency: recurrenceFreq,
+            weekdays: recurrenceWeekdays,
+            untilDate: untilYyyyMmDd
+          }
+        : { frequency: 'once' }
+    });
 
-    onAddEvent(created);
+    if (createdList.length > 1 && onAddEvents) {
+      onAddEvents(createdList);
+    } else {
+      for (const ev of createdList) {
+        onAddEvent(ev);
+      }
+    }
+
     setNewTitle('');
     setNewCourse('');
     setNewLocation('');
+    setAdvancedAddMode(false);
+    setRecurrenceFreq('once');
+    setRecurrenceWeekdays([]);
+    setRecurrenceUntil('');
     setShowAddModal(false);
   };
 
@@ -1680,6 +1732,95 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                       )}
                     </div>
 
+                    {advancedAddMode && (
+                      <div
+                        data-testid="event-recurrence-section"
+                        className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <label className="text-xs font-bold text-slate-700 uppercase flex items-center gap-1">
+                            <Repeat size={12} className="text-blue-700" aria-hidden="true" />
+                            <span>Ripetizione</span>
+                          </label>
+                          <span className="text-[10px] text-slate-500">Ogni quanto si deve ripetere?</span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {(
+                            [
+                              { id: 'once', label: 'Una volta' },
+                              { id: 'daily', label: 'Ogni giorno' },
+                              { id: 'weekly', label: 'Ogni settimana' },
+                              { id: 'monthly', label: 'Ogni mese' },
+                              { id: 'custom', label: 'Personalizzato' }
+                            ] as Array<{ id: RecurrenceFrequency; label: string }>
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => handleSelectRecurrenceFreq(opt.id)}
+                              aria-pressed={recurrenceFreq === opt.id}
+                              className={`px-2 py-0.5 text-[11px] rounded-lg font-bold border transition-colors cursor-pointer ${
+                                recurrenceFreq === opt.id
+                                  ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {recurrenceFreq === 'custom' && (
+                          <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                            <div className="text-[11px] font-semibold text-slate-700">
+                              Giorni della settimana:
+                            </div>
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {ITALIAN_WEEKDAY_OPTIONS.map((day) => {
+                                const selected = recurrenceWeekdays.includes(day.value);
+                                return (
+                                  <button
+                                    key={day.value}
+                                    type="button"
+                                    onClick={() => toggleRecurrenceWeekday(day.value)}
+                                    aria-pressed={selected}
+                                    aria-label={day.label}
+                                    title={day.label}
+                                    className={`px-2 py-0.5 text-[11px] rounded-md font-bold border transition-colors cursor-pointer ${
+                                      selected
+                                        ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {day.short}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {recurrenceFreq !== 'once' && (
+                          <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="recurrence-until-input"
+                              className="text-[11px] font-semibold text-slate-700 shrink-0"
+                            >
+                              Fino a?
+                            </label>
+                            <input
+                              id="recurrence-until-input"
+                              type="date"
+                              value={recurrenceUntil}
+                              onChange={(e) => setRecurrenceUntil(e.target.value)}
+                              className="flex-1 min-w-0 border border-slate-300 rounded px-2 py-1 text-xs font-mono bg-white text-slate-800 focus:outline-none focus:border-blue-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div>
                       <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                         Insegnamento
@@ -1723,20 +1864,45 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 )}
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200 mt-3">
+              <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-200 mt-3 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium"
+                  data-testid="toggle-advanced-event-mode"
+                  aria-pressed={advancedAddMode}
+                  onClick={() => {
+                    const next = !advancedAddMode;
+                    setAdvancedAddMode(next);
+                    if (next) {
+                      setAddEventDetailsOpen(true);
+                    } else {
+                      setRecurrenceFreq('once');
+                    }
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center gap-1 transition-colors cursor-pointer ${
+                    advancedAddMode
+                      ? 'bg-blue-50 text-blue-800 border-blue-300'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
                 >
-                  Annulla
+                  <SlidersHorizontal size={12} aria-hidden="true" />
+                  <span>Modalità avanzata</span>
                 </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs"
-                >
-                  Salva Evento
-                </button>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium cursor-pointer"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs cursor-pointer"
+                  >
+                    Salva Evento
+                  </button>
+                </div>
               </div>
             </form>
           </div>

@@ -2394,4 +2394,86 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   console.log('  ✓ Test 14 passed.');
 }
 
+// Test 15: Modalità Avanzata & Ripetizione Eventi (Una volta, Giorno, Settimana, Mese, Personalizzato)
+console.log('Test 15: Modalità Avanzata & Ripetizione Eventi');
+{
+  const { generateRecurringEvents } = await import('../src/utils/recurrenceUtils');
+
+  const onceList = generateRecurringEvents({
+    title: 'Ricevimento',
+    category: 'ricevimento',
+    startDate: '2026-12-01',
+    startTime: '14:00',
+    endTime: '16:00',
+    recurrence: { frequency: 'once' }
+  });
+  assert.strictEqual(onceList.length, 1, 'Default once recurrence must generate 1 event');
+
+  const dailyList = generateRecurringEvents({
+    title: 'Studio quotidiano',
+    category: 'lezione',
+    startDate: '2026-12-01',
+    startTime: '09:00',
+    endTime: '11:00',
+    recurrence: { frequency: 'daily', untilDate: '2026-12-05' }
+  });
+  assert.strictEqual(dailyList.length, 5, 'Daily recurrence Dec 1..Dec 5 must generate 5 events');
+
+  const weeklyList = generateRecurringEvents({
+    title: 'Lezione Basi di Dati',
+    category: 'lezione',
+    startDate: '2026-12-01',
+    startTime: '14:00',
+    endTime: '16:00',
+    recurrence: { frequency: 'weekly', untilDate: '2026-12-22' }
+  });
+  assert.strictEqual(weeklyList.length, 4, 'Weekly recurrence Dec 1..Dec 22 must generate 4 events');
+
+  const monthlyList = generateRecurringEvents({
+    title: 'Rata',
+    category: 'scadenza_admin',
+    startDate: '2026-01-31',
+    startTime: '10:00',
+    endTime: '11:00',
+    recurrence: { frequency: 'monthly', untilDate: '2026-04-30' }
+  });
+  assert.strictEqual(monthlyList.length, 4, 'Monthly recurrence Jan 31..Apr 30 must generate 4 clamped events');
+  assert.strictEqual(new Date(monthlyList[1].start!).getMonth(), 1, 'Second monthly occurrence must fall in February (clamped)');
+  assert.strictEqual(new Date(monthlyList[1].start!).getDate(), 28, 'Feb 2026 clamped day must be 28');
+
+  // Custom: Lun (1) e Mer (3) dal 2026-11-30 (Lunedì) al 2026-12-09 (Mercoledì) -> 4 occorrenze
+  const customList = generateRecurringEvents({
+    title: 'Laboratorio Reti',
+    category: 'lezione',
+    startDate: '2026-11-30',
+    startTime: '15:00',
+    endTime: '17:00',
+    recurrence: { frequency: 'custom', weekdays: [1, 3], untilDate: '2026-12-09' }
+  });
+  assert.strictEqual(customList.length, 4, 'Custom Mon+Wed Nov 30..Dec 9 must generate 4 events');
+  assert.deepStrictEqual(
+    customList.map(e => new Date(e.start!).getDay()),
+    [1, 3, 1, 3],
+    'Custom recurrence days must match Monday (1) and Wednesday (3)'
+  );
+
+  const calSourceRec = fs.readFileSync('src/components/UniHubExtension/UnifiedCalendarView.tsx', 'utf-8');
+  assert.ok(calSourceRec.includes('Modalità avanzata'), 'Add event modal must feature Modalità avanzata button');
+  assert.ok(calSourceRec.includes('Ripetizione'), 'Add event modal must feature Ripetizione section');
+  assert.ok(
+    calSourceRec.includes('Una volta') &&
+      calSourceRec.includes('Ogni giorno') &&
+      calSourceRec.includes('Ogni settimana') &&
+      calSourceRec.includes('Ogni mese') &&
+      calSourceRec.includes('Personalizzato'),
+    'Ripetizione section must include all 5 frequency options'
+  );
+  assert.ok(calSourceRec.includes('Fino a?'), 'Recurrence section must include Fino a? date picker');
+
+  const panelRec = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  assert.ok(panelRec.includes('onAddEvents={handleAddEvents}'), 'UniHubExtensionPanel must pass onAddEvents to UnifiedCalendarView');
+
+  console.log('  ✓ Test 15 passed: Modalità avanzata & recurring events verified.');
+}
+
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

@@ -182,6 +182,16 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     onToastMessage(`Evento "${newEvent.title}" aggiunto al calendario UniHub.`);
   };
 
+  const handleAddEvents = (newEvents: CalendarEvent[]) => {
+    if (newEvents.length === 0) return;
+    setEvents(prev => [...newEvents, ...prev]);
+    onToastMessage(
+      newEvents.length === 1
+        ? `Evento "${newEvents[0].title}" aggiunto al calendario UniHub.`
+        : `Aggiunti ${newEvents.length} eventi "${newEvents[0].title}" al calendario UniHub.`
+    );
+  };
+
   const handleUpdateEvent = (updatedEvent: CalendarEvent) => {
     setEvents(prev => prev.map(e => (e.id === updatedEvent.id ? updatedEvent : e)));
     onToastMessage(`Evento "${updatedEvent.title}" aggiornato.`);
@@ -454,6 +464,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
             defaultDisplayMode="list"
             events={events}
             onAddEvent={handleAddEvent}
+            onAddEvents={handleAddEvents}
             onDeleteEvent={handleDeleteEvent}
             onUpdateEvent={handleUpdateEvent}
             todos={todos}

@@ -2209,6 +2209,79 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.ok(!sourcesModalCleaned.includes('Redirect URI estensione'), 'SourcesModal must not render Redirect URI estensione section');
 
   console.log('  ✓ 14m: Unified username+Google login, AuthModal/SourcesModal cleanup, and 5-minute cron sync verified.');
+
+  // 14n: Prevenzione collegamento duplicato dello stesso account Google a due utenti UniHub diversi
+  const regUserA = await simulateRequest('POST', '/api/auth/register', {
+    username: 'utente_a_google',
+    password: 'PasswordSicuraA1!'
+  });
+  assert.strictEqual(regUserA.status, 201);
+  const tokenA = regUserA.body.token;
+
+  const regUserB = await simulateRequest('POST', '/api/auth/register', {
+    username: 'utente_b_google',
+    password: 'PasswordSicuraB1!'
+  });
+  assert.strictEqual(regUserB.status, 201);
+  const tokenB = regUserB.body.token;
+
+  // User A collega shared@gmail.com
+  const linkA = await simulateRequest(
+    'POST',
+    '/api/auth/link-google',
+    {
+      email: 'shared.google@gmail.com',
+      mockProfile: { sub: 'sub-shared-777', email: 'shared.google@gmail.com', name: 'Shared User' }
+    },
+    tokenA
+  );
+  assert.strictEqual(linkA.status, 200);
+
+  // User B prova a collegare lo stesso Google account -> deve ricevere 409 Conflict
+  const linkBConflict = await simulateRequest(
+    'POST',
+    '/api/auth/link-google',
+    {
+      email: 'shared.google@gmail.com',
+      mockProfile: { sub: 'sub-shared-777', email: 'shared.google@gmail.com', name: 'Shared User' }
+    },
+    tokenB
+  );
+  assert.strictEqual(linkBConflict.status, 409, 'Linking same Google account to a second UniHub user must be rejected with 409');
+
+  // User B prova a inviare authTokens con shared.google@gmail.com via /api/sync -> deve essere bloccato/strippato
+  const syncBConflict = await simulateRequest(
+    'POST',
+    '/api/sync',
+    {
+      authTokens: {
+        google_connected: 1,
+        google_account_email: 'shared.google@gmail.com',
+        google_access_token: 'leaked-token'
+      }
+    },
+    tokenB
+  );
+  assert.strictEqual(syncBConflict.status, 200);
+  assert.strictEqual(syncBConflict.body.data.authTokens.google_connected, 0, 'Sync must strip conflicting Google token from second user');
+  assert.strictEqual(syncBConflict.body.data.authTokens.google_account_email, null);
+
+  // User A scollega Google -> ora User B può collegarlo
+  const unlinkA = await simulateRequest('POST', '/api/auth/unlink-google', undefined, tokenA);
+  assert.strictEqual(unlinkA.status, 200);
+
+  const linkBAfterUnlink = await simulateRequest(
+    'POST',
+    '/api/auth/link-google',
+    {
+      email: 'shared.google@gmail.com',
+      mockProfile: { sub: 'sub-shared-777', email: 'shared.google@gmail.com', name: 'Shared User' }
+    },
+    tokenB
+  );
+  assert.strictEqual(linkBAfterUnlink.status, 200, 'Second user can link Google after first user explicitly unlinks it');
+
+  console.log('  ✓ 14n: Duplicate Google account linking prevention and conflict checks verified.');
   console.log('  ✓ Test 14 passed.');
 }
 

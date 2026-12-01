@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarSourceState, CalendarEvent } from '../../types';
 import { connectGoogleCalendar, fetchGoogleCalendarEvents } from '../../utils/googleCalendar';
-import { linkGoogleAccount } from '../../utils/apiClient';
+import { getAuthToken, linkGoogleAccount, unlinkGoogleAccount } from '../../utils/apiClient';
 import {
   X,
   Calendar,
@@ -51,6 +51,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
 
   const toggleGoogle = async () => {
     if (sources.googleConnected) {
+      unlinkGoogleAccount().catch(() => {});
       setSources(prev => ({
         ...prev,
         googleConnected: false,
@@ -68,15 +69,19 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
     setGoogleError(null);
     try {
       const auth = await connectGoogleCalendar();
+
+      // Check preventivo prima di ammettere il collegamento: verifica che l'account Google non sia già collegato altrove
+      const sessionToken = await getAuthToken();
+      if (sessionToken) {
+        await linkGoogleAccount({ accessToken: auth.accessToken, email: auth.email });
+      }
+
       setSources(prev => ({
         ...prev,
         googleConnected: true,
         googleAccountEmail: auth.email,
         googleAccessToken: auth.accessToken
       }));
-
-      // Collega l'account Google all'utente UniHub attualmente loggato per unificare il login
-      linkGoogleAccount({ accessToken: auth.accessToken, email: auth.email }).catch(() => {});
 
       // Immediately fetch events from Google Calendar
       try {

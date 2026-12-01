@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'url';
 import { scanPageContent } from './geminiScanner';
 import { isSafePublicUrl, parseIcsContent, getSampleTeamsIcs } from './icalParser';
-import { getDatabase, DatabaseManager } from './db';
+import { getDatabase, DatabaseManager, DbUser } from './db';
 import {
   hashPassword,
   verifyPassword,
@@ -148,12 +148,29 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
         return res.status(400).json({ error: 'Token o credenziale Google non valida' });
       }
 
-      let user = db.getUserByGoogleSub(googleProfile.googleSub);
+      // Check preventivo prima di ammettere il login Google: verifica che non ci siano più account collegati
+      const matches = db.findUsersMatchingGoogle({
+        googleSub: googleProfile.googleSub,
+        email: googleProfile.email
+      });
 
-      if (!user && googleProfile.email) {
-        // Cerca sia per email account che per email Google Calendar già sincronizzata dall'utente
-        user = db.getUserByLinkedGoogleEmail(googleProfile.email);
-        if (user) {
+      if (matches.length > 1) {
+        const names = matches.map(m => m.username || m.email || m.id).join(', ');
+        return res.status(409).json({
+          error: 'Conflitto account Google',
+          message: `Questo account Google (${googleProfile.email}) è già collegato a più account UniHub (${names}). Scollega prima l'account duplicato.`
+        });
+      }
+
+      let user: DbUser | null = matches[0] || null;
+      if (user) {
+        if (user.google_sub && !user.google_sub.startsWith('gsub_') && user.google_sub !== googleProfile.googleSub) {
+          return res.status(409).json({
+            error: 'Conflitto account Google',
+            message: `L'account UniHub "${user.username}" è già associato ad un altro profilo Google.`
+          });
+        }
+        if (!user.google_sub || (user.google_sub.startsWith('gsub_') && !googleProfile.googleSub.startsWith('gsub_'))) {
           user = db.linkGoogleAccountToUser(user.id, {
             googleSub: googleProfile.googleSub,
             email: googleProfile.email
@@ -229,6 +246,18 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
         return res.status(400).json({ error: 'Dati Google mancanti per il collegamento' });
       }
 
+      // Check preventivo: impedisce di collegare lo stesso account Google a due utenti UniHub diversi
+      const conflict = db.findGoogleConflictForUser(req.user!.id, {
+        googleSub: resolvedSub,
+        email: resolvedEmail
+      });
+      if (conflict) {
+        return res.status(409).json({
+          error: 'Account Google già collegato',
+          message: `L'account Google (${resolvedEmail || resolvedSub}) è già associato all'account UniHub "${conflict.username || conflict.id}". Non è possibile collegarlo a due account diversi.`
+        });
+      }
+
       const updatedUser = db.linkGoogleAccountToUser(req.user!.id, {
         googleSub: resolvedSub,
         email: resolvedEmail
@@ -254,6 +283,28 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
     } catch (err: any) {
       console.error('Errore collegamento Google:', err);
       res.status(500).json({ error: 'Errore durante il collegamento account Google', message: err.message });
+    }
+  });
+
+  // 3c. Scollega Google dall'account attualmente loggato
+  app.post('/api/auth/unlink-google', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const updatedUser = db.unlinkGoogleAccountFromUser(req.user!.id);
+      const authTokens = db.getAuthTokens(req.user!.id);
+      res.json({
+        success: true,
+        user: updatedUser ? {
+          id: updatedUser.id,
+          username: updatedUser.username,
+          email: updatedUser.email,
+          googleLinked: Boolean(updatedUser.google_sub || authTokens?.google_connected),
+          createdAt: updatedUser.created_at
+        } : undefined,
+        authTokens
+      });
+    } catch (err: any) {
+      console.error('Errore scollegamento Google:', err);
+      res.status(500).json({ error: 'Errore durante lo scollegamento account Google', message: err.message });
     }
   });
 
@@ -302,14 +353,30 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
   app.post('/api/sync', requireAuth, (req: AuthenticatedRequest, res) => {
     try {
       const { preferences, authTokens, events, todos, snippets } = req.body;
+      let safeAuthTokens = authTokens;
+
       if (authTokens?.google_connected && authTokens?.google_account_email) {
-        db.linkGoogleAccountToUser(req.user!.id, {
+        const conflict = db.findGoogleConflictForUser(req.user!.id, {
           email: String(authTokens.google_account_email)
         });
+        if (conflict) {
+          // Impedisci che un token Google ereditato dal browser si associ ad un secondo utente
+          safeAuthTokens = {
+            ...authTokens,
+            google_connected: 0,
+            google_account_email: null,
+            google_access_token: null
+          };
+        } else {
+          db.linkGoogleAccountToUser(req.user!.id, {
+            email: String(authTokens.google_account_email)
+          });
+        }
       }
+
       const updatedSyncData = db.syncUserData(req.user!.id, {
         preferences,
-        authTokens,
+        authTokens: safeAuthTokens,
         events,
         todos,
         snippets

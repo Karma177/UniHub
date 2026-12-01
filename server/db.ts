@@ -151,39 +151,74 @@ export class DatabaseManager {
     return (stmt.all(googleSub)[0] as unknown as DbUser) || null;
   }
 
-  /** Cerca un utente sia per email di registrazione sia per email Google Calendar già collegata nei token. */
-  getUserByLinkedGoogleEmail(email: string): DbUser | null {
-    const byEmail = this.getUserByEmail(email);
-    if (byEmail) return byEmail;
+  /** Restituisce tutti gli utenti distinti già associati a googleSub o email (in users o user_auth_tokens). */
+  findUsersMatchingGoogle(params: { googleSub?: string | null; email?: string | null }): DbUser[] {
+    const map = new Map<string, DbUser>();
+    if (params.googleSub) {
+      const bySub = this.getUserByGoogleSub(params.googleSub);
+      if (bySub) map.set(bySub.id, bySub);
+    }
+    if (params.email) {
+      const byEmail = this.getUserByEmail(params.email);
+      if (byEmail) map.set(byEmail.id, byEmail);
 
-    const stmt = this.db.prepare(`
-      SELECT u.* FROM users u
-      JOIN user_auth_tokens t ON t.user_id = u.id
-      WHERE t.google_connected = 1 AND LOWER(t.google_account_email) = LOWER(?)
-      LIMIT 1
-    `);
-    return (stmt.all(email)[0] as unknown as DbUser) || null;
+      const linkedUsers = this.db.prepare(`
+        SELECT u.* FROM users u
+        JOIN user_auth_tokens t ON t.user_id = u.id
+        WHERE t.google_connected = 1 AND LOWER(t.google_account_email) = LOWER(?)
+      `).all(params.email) as unknown as DbUser[];
+      for (const u of linkedUsers) {
+        map.set(u.id, u);
+      }
+    }
+    return Array.from(map.values());
   }
 
-  /** Associa google_sub (e opzionalmente email) all'utente esistente senza sovrascrivere account altrui. */
+  /** Verifica se un googleSub o un'email Google è già collegata a un ALTRO utente. */
+  findGoogleConflictForUser(userId: string, params: { googleSub?: string | null; email?: string | null }): DbUser | null {
+    const matches = this.findUsersMatchingGoogle(params);
+    return matches.find(u => u.id !== userId) || null;
+  }
+
+  /** Cerca un utente sia per email di registrazione sia per email Google Calendar già collegata nei token. */
+  getUserByLinkedGoogleEmail(email: string): DbUser | null {
+    const matches = this.findUsersMatchingGoogle({ email });
+    return matches[0] || null;
+  }
+
+  /** Associa google_sub all'utente esistente solo se non ci sono conflitti. */
   linkGoogleAccountToUser(userId: string, params: { googleSub?: string | null; email?: string | null }): DbUser | null {
     const user = this.getUserById(userId);
     if (!user) return null;
 
-    const now = new Date().toISOString();
-    if (params.googleSub) {
-      const ownerBySub = this.getUserByGoogleSub(params.googleSub);
-      if (!ownerBySub || ownerBySub.id === userId) {
-        this.db.prepare('UPDATE users SET google_sub = ?, updated_at = ? WHERE id = ?').run(params.googleSub, now, userId);
-      }
-    }
-    if (params.email && !user.email) {
-      const ownerByEmail = this.getUserByEmail(params.email);
-      if (!ownerByEmail || ownerByEmail.id === userId) {
-        this.db.prepare('UPDATE users SET email = ?, updated_at = ? WHERE id = ?').run(params.email.toLowerCase(), now, userId);
-      }
+    const conflict = this.findGoogleConflictForUser(userId, params);
+    if (conflict) {
+      throw new Error(`Account Google già collegato ad un altro utente (${conflict.username || conflict.id}).`);
     }
 
+    const now = new Date().toISOString();
+    if (params.googleSub) {
+      this.db.prepare('UPDATE users SET google_sub = ?, updated_at = ? WHERE id = ?').run(params.googleSub, now, userId);
+    }
+
+    return this.getUserById(userId);
+  }
+
+  /** Scollega l'account Google dai token e, se l'utente ha una password locale, libera anche google_sub. */
+  unlinkGoogleAccountFromUser(userId: string): DbUser | null {
+    const user = this.getUserById(userId);
+    if (!user) return null;
+
+    const now = new Date().toISOString();
+    this.upsertAuthTokens(userId, {
+      google_connected: 0,
+      google_account_email: null,
+      google_access_token: null
+    });
+
+    if (user.password_hash && user.google_sub) {
+      this.db.prepare('UPDATE users SET google_sub = NULL, updated_at = ? WHERE id = ?').run(now, userId);
+    }
     return this.getUserById(userId);
   }
 

@@ -142,6 +142,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           snippets
         });
         updateCountsFromData(pushed);
+        if (onDataSynced && pushed?.authTokens) {
+          onDataSynced({ authTokens: pushed.authTokens });
+        }
         setSuccessMsg(`Accesso effettuato! Dati locali sincronizzati con successo nel cloud.`);
       }
     } catch (err: any) {
@@ -161,7 +164,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setCurrentUser(res.user);
       onAuthStatusChange?.(true);
 
-      // Inizializza il nuovo account con i dati locali attuali
+      // Inizializza il nuovo account con i dati locali attuali (senza ereditare token Google di altri utenti)
       const pushed = await pushRemoteSync({
         preferences: { gemini_api_key: geminiApiKey || null },
         authTokens: sources,
@@ -170,6 +173,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         snippets
       });
       updateCountsFromData(pushed);
+      if (onDataSynced && pushed?.authTokens) {
+        onDataSynced({ authTokens: pushed.authTokens });
+      }
 
       setSuccessMsg(`Account creato con successo! Benvenuto, ${res.user.username}!`);
     } catch (err: any) {

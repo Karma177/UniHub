@@ -113,17 +113,33 @@ export async function linkGoogleAccount(payload: { accessToken?: string; email?:
   if (!token) return null;
 
   const baseUrl = getApiBaseUrl();
+  const res = await fetch(`${baseUrl}/auth/link-google`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await parseJsonResponse(res, 'Account Google già collegato ad un altro account');
+  if (data.user) {
+    await setStoredUser(data.user);
+  }
+  return data;
+}
+
+export async function unlinkGoogleAccount(): Promise<any | null> {
+  const token = await getAuthToken();
+  if (!token) return null;
+
+  const baseUrl = getApiBaseUrl();
   try {
-    const res = await fetch(`${baseUrl}/auth/link-google`, {
+    const res = await fetch(`${baseUrl}/auth/unlink-google`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify(payload)
+      headers: { Authorization: `Bearer ${token}` }
     });
     if (!res.ok) return null;
-    const data = await parseJsonResponse(res, 'Errore collegamento Google');
+    const data = await parseJsonResponse(res, 'Errore scollegamento Google');
     if (data.user) {
       await setStoredUser(data.user);
     }

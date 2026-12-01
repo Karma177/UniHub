@@ -568,96 +568,83 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
       {/* Compact Calendar Bar: Range (1gg/3gg) - Layout (Calendario/Lista) - Category (Tutte) - Add (+) */}
       <div className="flex items-center justify-between gap-1.5 flex-wrap px-0.5 select-none">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          {/* Range Selector: 1gg / 3gg (e Tutti se in modalità Lista) */}
+          {/* Range Selector: 1gg / 3gg / Tutti (Tutti disabilitato in modalità Calendario) */}
           <div
             role="group"
             aria-label="Intervallo giorni"
             className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-0.5"
           >
-            {effectiveDisplayMode === 'list' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setListRange('1day')}
-                  aria-label="Vista 1 giorno"
-                  title="Vista 1 giorno (1gg)"
-                  aria-pressed={listRange === '1day'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
-                    listRange === '1day'
-                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-                      : 'text-slate-700 hover:text-slate-900'
-                  }`}
-                >
-                  <Calendar1 size={13} aria-hidden="true" />
-                  <span>1gg</span>
-                </button>
+            {(() => {
+              const isListMode = effectiveDisplayMode === 'list';
+              const rangeItems: Array<{
+                id: '1day' | '3days' | 'all';
+                label: string;
+                ariaLabel: string;
+                title: string;
+                icon?: React.ReactNode;
+                active: boolean;
+                disabled: boolean;
+              }> = [
+                {
+                  id: '1day',
+                  label: '1gg',
+                  ariaLabel: 'Vista 1 giorno',
+                  title: 'Vista 1 giorno (1gg)',
+                  icon: <Calendar1 size={13} aria-hidden="true" />,
+                  active: isListMode ? listRange === '1day' : currentViewMode === '1day',
+                  disabled: false
+                },
+                {
+                  id: '3days',
+                  label: '3gg',
+                  ariaLabel: 'Vista 3 giorni',
+                  title: 'Vista 3 giorni (3gg)',
+                  icon: <CalendarDays size={13} aria-hidden="true" />,
+                  active: isListMode ? listRange === '3days' : currentViewMode === '3days',
+                  disabled: false
+                },
+                {
+                  id: 'all',
+                  label: 'Tutti',
+                  ariaLabel: 'Tutti gli eventi futuri',
+                  title: isListMode
+                    ? 'Mostra tutti gli eventi e le scadenze future'
+                    : 'Disponibile solo in modalità Lista',
+                  active: isListMode && listRange === 'all',
+                  disabled: !isListMode
+                }
+              ];
 
+              return rangeItems.map(item => (
                 <button
+                  key={item.id}
                   type="button"
-                  onClick={() => setListRange('3days')}
-                  aria-label="Vista 3 giorni"
-                  title="Vista 3 giorni (3gg)"
-                  aria-pressed={listRange === '3days'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
-                    listRange === '3days'
-                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-                      : 'text-slate-700 hover:text-slate-900'
+                  disabled={item.disabled}
+                  aria-disabled={item.disabled}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    if (isListMode) {
+                      setListRange(item.id);
+                    } else if (item.id !== 'all') {
+                      handleSelectViewMode(item.id);
+                    }
+                  }}
+                  aria-label={item.ariaLabel}
+                  title={item.title}
+                  aria-pressed={item.active}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 ${
+                    item.disabled
+                      ? 'text-slate-400 cursor-not-allowed opacity-60'
+                      : item.active
+                        ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs hover:scale-[1.03] active:scale-95'
+                        : 'text-slate-700 hover:text-slate-900 hover:scale-[1.03] active:scale-95'
                   }`}
                 >
-                  <CalendarDays size={13} aria-hidden="true" />
-                  <span>3gg</span>
+                  {item.icon}
+                  <span>{item.label}</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setListRange('all')}
-                  aria-label="Tutti gli eventi futuri"
-                  title="Mostra tutti gli eventi e le scadenze future"
-                  aria-pressed={listRange === 'all'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
-                    listRange === 'all'
-                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-                      : 'text-slate-700 hover:text-slate-900'
-                  }`}
-                >
-                  <span>Tutti</span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleSelectViewMode('1day')}
-                  aria-label="Vista 1 giorno"
-                  title="Vista 1 giorno (1gg)"
-                  aria-pressed={currentViewMode === '1day'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
-                    currentViewMode === '1day'
-                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-                      : 'text-slate-700 hover:text-slate-900'
-                  }`}
-                >
-                  <Calendar1 size={13} aria-hidden="true" />
-                  <span>1gg</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleSelectViewMode('3days')}
-                  aria-label="Vista 3 giorni"
-                  title="Vista 3 giorni (3gg)"
-                  aria-pressed={currentViewMode === '3days'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all duration-150 hover:scale-[1.03] active:scale-95 ${
-                    currentViewMode === '3days'
-                      ? 'bg-white text-blue-800 border border-slate-300 shadow-2xs'
-                      : 'text-slate-700 hover:text-slate-900'
-                  }`}
-                >
-                  <CalendarDays size={13} aria-hidden="true" />
-                  <span>3gg</span>
-                </button>
-              </>
-            )}
+              ));
+            })()}
           </div>
 
           {/* Presentation Toggle: Griglia (Calendario) vs Lista */}

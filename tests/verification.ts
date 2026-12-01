@@ -739,6 +739,12 @@ console.log('Test 6: 1gg/3gg Calendar Filtering, Relative Warnings, and Interact
 
   assert.ok(oneDayHtml.includes('aria-label="Vista 1 giorno"'), 'Must render 1gg selector button');
   assert.ok(oneDayHtml.includes('aria-label="Vista 3 giorni"'), 'Must render 3gg selector button');
+  assert.ok(
+    oneDayHtml.includes('aria-label="Tutti gli eventi futuri"') &&
+      oneDayHtml.includes('disabled=""') &&
+      oneDayHtml.includes('text-slate-400 cursor-not-allowed'),
+    'In calendar grid mode, Tutti button must remain visible as disabled gray button'
+  );
   assert.ok(oneDayHtml.includes('aria-label="Vista lista"'), 'Must render Lista selector button');
   assert.ok(oneDayHtml.includes('08:00') && oneDayHtml.includes('15:00'), '1gg time-grid must render hour axis');
   assert.ok(oneDayHtml.includes('Oggi'), '1gg time-grid must render Oggi column header');

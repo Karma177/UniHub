@@ -100,7 +100,7 @@ UniHub è composto da tre livelli coordinati:
    - `scripts/prepare-extension.js`: genera i pacchetti isolati `dist-firefox` e `dist-chrome` rimuovendo i file esclusivamente PWA (`sw.js`, `manifest.webmanifest`) e applicando il manifest specifico per ciascun browser.
 3. **Backend API & SQLite (`server/`)**:
    - Server **Express** (`server/index.ts`) su porta predefinita `3001` con database **SQLite** gestito tramite il modulo nativo `node:sqlite` (`server/db.ts`) inizializzato automaticamente da `server/schema.sql`.
-   - Gestisce autenticazione (`scrypt` + token Bearer, Google OAuth, Passkey WebAuthn + bridge locale `/passkey-bridge` per le estensioni), archiviazione del vault cifrato E2EE, scansione AI tramite `@google/generative-ai` (`/api/scan`) e parsing sicuro dei feed `.ics` (`/api/ical/parse` tramite `node-ical` con blocco SSRF su host locali/privati via `isSafePublicUrl`).
+   - Gestisce autenticazione (`scrypt` + token Bearer, Google OAuth, Passkey WebAuthn + bridge locale `/passkey-bridge` per le estensioni), archiviazione del vault cifrato E2EE, scansione AI tramite `@google/generative-ai` (`/api/scan`) e parsing sicuro dei feed `.ics` (`/api/ical/parse` tramite parser iCalendar RFC 5545 integrato con blocco SSRF su host locali/privati via `isSafePublicUrl`).
 
 ### Sicurezza & Flusso Zero-Knowledge E2EE (`src/utils/e2eeCrypto.ts` + `server/schema.sql`)
 - Lo schema `server/schema.sql` contiene esclusivamente 5 tabelle: `users`, `user_sessions`, `user_preferences`, `user_e2ee_keys` e `user_passkeys`. Non esiste alcuna tabella in chiaro per eventi, attività, appunti o token esterni.
@@ -149,7 +149,7 @@ UniHub è composto da tre livelli coordinati:
 │   ├── auth.ts                 # Hashing scrypt, sessioni Bearer e verifica Google OAuth
 │   ├── passkeyAuth.ts          # Verifica WebAuthn ES256/PRF e sessioni bridge
 │   ├── geminiScanner.ts        # Estrazione eventi AI (Gemini) + fallback parser euristico italiano
-│   └── icalParser.ts           # Parsing .ics (node-ical) + protezione SSRF
+│   └── icalParser.ts           # Parsing .ics (RFC 5545) + protezione SSRF
 ├── src/
 │   ├── App.tsx                 # Shell Web Desktop (con BrowserWindow) e PWA Mobile adattiva
 │   ├── ExtensionApp.tsx        # Shell Estensione MV3 (storage locale, auto-sync, scan tab)

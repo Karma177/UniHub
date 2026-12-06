@@ -17,7 +17,6 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "lucide-react": "^0.475.0",
-    "node-ical": "^0.20.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

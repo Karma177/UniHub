@@ -8,7 +8,7 @@ import {
   CalendarSourceState,
   AiScanResult
 } from './types';
-import { fetchGoogleCalendarEvents, runWithGoogleTokenRefresh } from './utils/googleCalendar';
+import { fetchGoogleCalendarEvents, hydrateRuntimeGoogleClientId, runWithGoogleTokenRefresh } from './utils/googleCalendar';
 import { getStorageItem, setStorageItem, getInitialStorageItem } from './utils/extensionStorage';
 import { updateLayoutModePreference, syncIcsFeed, getApiBaseUrl } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
@@ -65,6 +65,7 @@ export const ExtensionApp: React.FC = () => {
   // Initial load from storage
   useEffect(() => {
     let isMounted = true;
+    hydrateRuntimeGoogleClientId(getApiBaseUrl()).catch(() => {});
     (async () => {
       try {
         const [

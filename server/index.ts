@@ -55,14 +55,15 @@ export function createApp(options?: { dbPath?: string; db?: DatabaseManager }) {
   app.use(cors());
   app.use(express.json({ limit: '2mb' }));
 
-  // Healthcheck
+  // Healthcheck (+ public non-secret runtime client config)
   app.get('/api/health', (req, res) => {
     res.json({
       status: 'ok',
       version: '1.0.0',
       name: 'UniHub Backend API',
       database: 'sqlite',
-      hasGeminiKey: !!process.env.GEMINI_API_KEY
+      hasGeminiKey: !!process.env.GEMINI_API_KEY,
+      googleClientId: (process.env.VITE_GOOGLE_CLIENT_ID || '').trim() || null
     });
   });
 

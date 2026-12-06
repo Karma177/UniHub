@@ -1,12 +1,7 @@
 services:
   unihub:
-    pull_policy: build
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
-        BACKEND_SERVER_IP: ${BACKEND_SERVER_IP:-localhost}
+    image: ghcr.io/karma177/unihub:latest
+    pull_policy: always
     container_name: unihub-server
     restart: unless-stopped
     ports:

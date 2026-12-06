@@ -69,9 +69,25 @@ async function throwGoogleApiError(res: Response, fallbackPrefix: string): Promi
   throw new Error(msg);
 }
 
+let runtimeGoogleClientId = '';
+
 export function getGoogleClientId(): string {
   const envObj = (import.meta as any).env || {};
-  return (envObj.VITE_GOOGLE_CLIENT_ID || '').trim();
+  return (envObj.VITE_GOOGLE_CLIENT_ID || '').trim() || runtimeGoogleClientId;
+}
+
+export async function hydrateRuntimeGoogleClientId(apiBaseUrl: string): Promise<string> {
+  if (getGoogleClientId()) return getGoogleClientId();
+  try {
+    const res = await fetch(`${apiBaseUrl.replace(/\/+$/, '')}/health`);
+    if (!res.ok) return '';
+    const data = await res.json();
+    const id = String(data?.googleClientId || '').trim();
+    if (id) runtimeGoogleClientId = id;
+    return runtimeGoogleClientId;
+  } catch {
+    return '';
+  }
 }
 
 export function isGoogleAuthAvailable(): boolean {

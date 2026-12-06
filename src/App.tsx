@@ -10,7 +10,7 @@ import {
   AiScanResult
 } from './types';
 import { Sparkles, Check } from 'lucide-react';
-import { fetchGoogleCalendarEvents, runWithGoogleTokenRefresh } from './utils/googleCalendar';
+import { fetchGoogleCalendarEvents, hydrateRuntimeGoogleClientId, runWithGoogleTokenRefresh } from './utils/googleCalendar';
 import { updateLayoutModePreference, syncIcsFeed, getApiBaseUrl } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
 import { filterAllowedNotifications, mergeNotifications, reconcileSyncedEvents } from './utils/syncNotifications';
@@ -194,6 +194,10 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
     setPomodoroTasks,
     setPomodoroSettings
   });
+
+  useEffect(() => {
+    hydrateRuntimeGoogleClientId(getApiBaseUrl()).catch(() => {});
+  }, []);
 
   // Sync state changes to localStorage
   useEffect(() => {

@@ -213,17 +213,17 @@ Il comando compila TypeScript, esegue la build Vite e lancia `scripts/prepare-ex
 - **Firefox**: apri `about:debugging#/runtime/this-firefox` → *Carica componente aggiuntivo temporaneo* → seleziona `dist-firefox/manifest.json`.
 - **Chrome / Edge**: apri `chrome://extensions` → attiva *Modalità sviluppatore* → *Carica estensione non pacchettizzata* → seleziona la cartella `dist-chrome/`.
 
-### Deploy con Docker (Self-Hosting Server)
-Puoi avviare sia il backend API sia la Web App/PWA in un unico container persistente (il database SQLite viene salvato nel volume `/app/data` tramite `UNIHUB_DB_PATH`):
+### Deploy con Docker / Portainer (Self-Hosting Server)
+Ogni push su `main` pubblica automaticamente l'immagine pronta su GitHub Container Registry (`ghcr.io/karma177/unihub:latest`).
+Su **Portainer** (o con Docker Compose) puoi avviare backend API e Web App/PWA senza compilare nulla sul server:
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
-Oppure costruendo e avviando direttamente con Docker:
+Oppure con comando diretto:
 ```bash
-docker build -t unihub:1.0 .
-docker run -d --name unihub -p 3001:3001 --env-file .env -v unihub_data:/app/data unihub:1.0
+docker run -d --name unihub -p 3001:3001 -e GEMINI_API_KEY=... -e VITE_GOOGLE_CLIENT_ID=... -v unihub_data:/app/data ghcr.io/karma177/unihub:latest
 ```
-Il servizio risponde su `http://<BACKEND_SERVER_IP>:3001` (healthcheck `/api/health`).
+Il database SQLite viene salvato in modo persistente nel volume `/app/data` (`UNIHUB_DB_PATH`) e il servizio risponde sulla porta `3001` (healthcheck `/api/health`).
 
 ### Verifica e Test
 ```bash

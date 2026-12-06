@@ -387,3 +387,242 @@ export function computePomodoroSummary(
     remainingHoursLabel
   };
 }
+
+export const POMODORO_RUNTIME_STORAGE_KEY = 'unihub_pomodoro_runtime';
+
+export interface PomodoroRuntimeSnapshot {
+  mode: PomodoroMode;
+  isRunning: boolean;
+  remainingSeconds: number;
+  totalSeconds: number;
+  targetEndTimeMs: number | null;
+  sessionActive: boolean;
+  completedPomodorosInCycle: number;
+  activeTaskId: string | null;
+  updatedAtMs: number;
+}
+
+export interface RehydratedPomodoroResult {
+  mode: PomodoroMode;
+  state: PomodoroState;
+  targetEndTimeMs: number | null;
+  sessionActive: boolean;
+  completedPomodorosInCycle: number;
+  activeTaskId: string | null;
+  completedPomodorosDelta: number;
+  lastCompletedPhase: PomodoroMode | null;
+}
+
+/**
+ * Ricostruisce lo stato esatto del timer Pomodoro usando il timestamp di fine (`targetEndTimeMs`),
+ * così il countdown continua a scorrere anche se l'estensione viene chiusa e riaperta.
+ */
+export function rehydratePomodoroRuntime(
+  snapshot: PomodoroRuntimeSnapshot | null | undefined,
+  settings: PomodoroSettings = DEFAULT_POMODORO_SETTINGS,
+  nowMs: number = Date.now()
+): RehydratedPomodoroResult {
+  const defaultSeconds = getSecondsForMode('pomodoro', settings);
+  if (!snapshot || typeof snapshot !== 'object') {
+    return {
+      mode: 'pomodoro',
+      state: createInitialPomodoroState(defaultSeconds),
+      targetEndTimeMs: null,
+      sessionActive: false,
+      completedPomodorosInCycle: 0,
+      activeTaskId: null,
+      completedPomodorosDelta: 0,
+      lastCompletedPhase: null
+    };
+  }
+
+  const validMode: PomodoroMode =
+    snapshot.mode === 'shortBreak' || snapshot.mode === 'longBreak' ? snapshot.mode : 'pomodoro';
+  const fallbackTotal = getSecondsForMode(validMode, settings);
+  const safeTotal = sanitizeTotalSeconds(snapshot.totalSeconds || fallbackTotal);
+  const safeCycle = Math.max(0, Math.round(snapshot.completedPomodorosInCycle || 0));
+
+  if (!snapshot.isRunning || !snapshot.targetEndTimeMs || !Number.isFinite(snapshot.targetEndTimeMs)) {
+    const safeRem = Number.isFinite(snapshot.remainingSeconds)
+      ? Math.max(0, Math.min(safeTotal, Math.round(snapshot.remainingSeconds)))
+      : fallbackTotal;
+    return {
+      mode: validMode,
+      state: {
+        isRunning: false,
+        remainingSeconds: safeRem,
+        totalSeconds: safeTotal
+      },
+      targetEndTimeMs: null,
+      sessionActive: Boolean(snapshot.sessionActive),
+      completedPomodorosInCycle: safeCycle,
+      activeTaskId: snapshot.activeTaskId ?? null,
+      completedPomodorosDelta: 0,
+      lastCompletedPhase: null
+    };
+  }
+
+  // Timer ancora in corso nella fase corrente
+  if (snapshot.targetEndTimeMs > nowMs) {
+    const remainingSeconds = Math.max(
+      1,
+      Math.min(safeTotal, Math.ceil((snapshot.targetEndTimeMs - nowMs) / 1000))
+    );
+    return {
+      mode: validMode,
+      state: {
+        isRunning: true,
+        remainingSeconds,
+        totalSeconds: safeTotal
+      },
+      targetEndTimeMs: snapshot.targetEndTimeMs,
+      sessionActive: true,
+      completedPomodorosInCycle: safeCycle,
+      activeTaskId: snapshot.activeTaskId ?? null,
+      completedPomodorosDelta: 0,
+      lastCompletedPhase: null
+    };
+  }
+
+  // Una o più fasi sono terminate mentre l'estensione era chiusa
+  let curMode: PomodoroMode = validMode;
+  let curCycle = safeCycle;
+  let curEndMs = snapshot.targetEndTimeMs;
+  let completedPomodorosDelta = 0;
+  let lastCompletedPhase: PomodoroMode | null = null;
+  const MAX_CATCHUP_PHASES = 48;
+
+  for (let i = 0; i < MAX_CATCHUP_PHASES; i++) {
+    if (curMode === 'pomodoro') {
+      completedPomodorosDelta += 1;
+    }
+    lastCompletedPhase = curMode;
+
+    const { nextMode, nextCompletedPomodorosInCycle } = getNextPomodoroModeAfterCompletion(
+      curMode,
+      curCycle,
+      settings
+    );
+    const nextSecs = getSecondsForMode(nextMode, settings);
+    const shouldAutoStart = isBreakMode(nextMode)
+      ? settings.autoStartBreaks
+      : settings.autoStartPomodoros;
+
+    if (!shouldAutoStart) {
+      return {
+        mode: nextMode,
+        state: {
+          isRunning: false,
+          remainingSeconds: nextSecs,
+          totalSeconds: nextSecs
+        },
+        targetEndTimeMs: null,
+        sessionActive: true,
+        completedPomodorosInCycle: nextCompletedPomodorosInCycle,
+        activeTaskId: snapshot.activeTaskId ?? null,
+        completedPomodorosDelta,
+        lastCompletedPhase
+      };
+    }
+
+    const nextEndMs = curEndMs + nextSecs * 1000;
+    if (nextEndMs > nowMs) {
+      const remainingSeconds = Math.max(
+        1,
+        Math.min(nextSecs, Math.ceil((nextEndMs - nowMs) / 1000))
+      );
+      return {
+        mode: nextMode,
+        state: {
+          isRunning: true,
+          remainingSeconds,
+          totalSeconds: nextSecs
+        },
+        targetEndTimeMs: nextEndMs,
+        sessionActive: true,
+        completedPomodorosInCycle: nextCompletedPomodorosInCycle,
+        activeTaskId: snapshot.activeTaskId ?? null,
+        completedPomodorosDelta,
+        lastCompletedPhase
+      };
+    }
+
+    curMode = nextMode;
+    curCycle = nextCompletedPomodorosInCycle;
+    curEndMs = nextEndMs;
+  }
+
+  const finalSecs = getSecondsForMode(curMode, settings);
+  return {
+    mode: curMode,
+    state: stopPomodoro(finalSecs),
+    targetEndTimeMs: null,
+    sessionActive: false,
+    completedPomodorosInCycle: curCycle,
+    activeTaskId: snapshot.activeTaskId ?? null,
+    completedPomodorosDelta,
+    lastCompletedPhase
+  };
+}
+
+/**
+ * Applica N Pomodori completati ai task esistenti (usato sia al termine normale sia al recupero dopo la chiusura).
+ */
+export function applyCompletedPomodorosToTasks(
+  tasks: PomodoroTask[],
+  completedCount: number,
+  initialActiveTaskId: string | null,
+  autoCheckTasks: boolean
+): {
+  nextTasks: PomodoroTask[];
+  nextActiveTaskId: string | null;
+  newlyReachedTargetTasks: PomodoroTask[];
+} {
+  if (!tasks || tasks.length === 0 || completedCount <= 0) {
+    return {
+      nextTasks: tasks,
+      nextActiveTaskId: initialActiveTaskId,
+      newlyReachedTargetTasks: []
+    };
+  }
+
+  let workingTasks = tasks.map((t) => ({ ...t }));
+  let currentActiveId = initialActiveTaskId;
+  const newlyReachedTargetTasks: PomodoroTask[] = [];
+
+  for (let i = 0; i < completedCount; i++) {
+    const targetTask =
+      workingTasks.find((t) => t.id === currentActiveId) ??
+      workingTasks.find((t) => !t.completed) ??
+      null;
+    if (!targetTask) break;
+
+    const nextCompletedPomos = targetTask.completedPomos + 1;
+    const reachedTarget = nextCompletedPomos >= targetTask.targetPomos;
+    const shouldCompleteTask = autoCheckTasks && reachedTarget;
+
+    workingTasks = workingTasks.map((task) =>
+      task.id === targetTask.id
+        ? {
+            ...task,
+            completedPomos: nextCompletedPomos,
+            completed: shouldCompleteTask ? true : task.completed
+          }
+        : task
+    );
+    if (reachedTarget) {
+      newlyReachedTargetTasks.push({
+        ...targetTask,
+        completedPomos: nextCompletedPomos,
+        completed: shouldCompleteTask ? true : targetTask.completed
+      });
+    }
+    currentActiveId = resolveNextActivePomodoroTaskId(workingTasks, targetTask.id);
+  }
+
+  return {
+    nextTasks: workingTasks,
+    nextActiveTaskId: currentActiveId,
+    newlyReachedTargetTasks
+  };
+}

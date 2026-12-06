@@ -99,7 +99,7 @@ export function useAutoCloudSync({
   };
 
   const applyRemoteSnapshot = (remote: any, active: boolean) => {
-    if (!remote || !active) return;
+    if (!remote || !active || remote.e2eeLocked) return;
     const cur = latestStateRef.current;
     let nextEvents = cur.events;
     let nextTodos = cur.todos;
@@ -131,9 +131,11 @@ export function useAutoCloudSync({
       nextPomodoroSettings = { ...(cur.pomodoroSettings || {}), ...remote.pomodoroSettings };
       setPomodoroSettings(nextPomodoroSettings as PomodoroSettings);
     }
-    if (remote.preferences?.gemini_api_key) {
-      nextKey = remote.preferences.gemini_api_key;
-      setGeminiApiKey(remote.preferences.gemini_api_key);
+    if (remote.preferences && remote.preferences.gemini_api_key !== undefined) {
+      if (remote.preferences.gemini_api_key || initialRemoteDoneRef.current) {
+        nextKey = remote.preferences.gemini_api_key || '';
+        setGeminiApiKey(nextKey);
+      }
     }
     if (remote.authTokens) {
       nextSources = {
@@ -164,18 +166,21 @@ export function useAutoCloudSync({
     let active = true;
 
     const runInitialPull = async () => {
+      let lockedVault = false;
       try {
         const token = await getAuthToken();
         if (token) {
           const remote = await fetchRemoteSync();
-          if (remote && active) {
+          if (remote?.e2eeLocked) {
+            lockedVault = true;
+          } else if (remote && active) {
             applyRemoteSnapshot(remote, active);
           }
         }
       } catch (err) {
         console.warn('[UniHub Cloud Sync] Ripristino iniziale non riuscito:', err);
       } finally {
-        if (active) {
+        if (active && !lockedVault) {
           initialRemoteDoneRef.current = true;
         }
       }
@@ -229,7 +234,7 @@ export function useAutoCloudSync({
     };
   }, [isLocalReady]);
 
-  // 2. Auto-salvataggio debounced ad ogni modifica mentre l'utente è loggato
+  // 2. Auto-salvataggio rapido ad ogni modifica mentre l'utente è loggato (+ flush su chiusura popup/scheda)
   useEffect(() => {
     if (!isLocalReady || !initialRemoteDoneRef.current) return;
 
@@ -244,7 +249,10 @@ export function useAutoCloudSync({
     );
     if (lastSyncedSignatureRef.current === currentSignature) return;
 
-    const timer = window.setTimeout(async () => {
+    let pushedThisEffect = false;
+    const flushSync = async () => {
+      if (pushedThisEffect) return;
+      pushedThisEffect = true;
       try {
         const token = await getAuthToken();
         if (!token) return;
@@ -262,12 +270,22 @@ export function useAutoCloudSync({
         });
         lastSyncedSignatureRef.current = currentSignature;
       } catch (err) {
+        pushedThisEffect = false;
         console.warn('[UniHub Cloud Sync] Auto-salvataggio in background non riuscito:', err);
       }
-    }, 900);
+    };
+
+    const timer = window.setTimeout(flushSync, 350);
+    const handlePageHide = () => {
+      if (!pushedThisEffect) {
+        void flushSync();
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
 
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener('pagehide', handlePageHide);
     };
   }, [isLocalReady, events, todos, snippets, sources, geminiApiKey, pomodoroTasks, pomodoroSettings]);
 }

@@ -8,10 +8,11 @@ import {
   CalendarSourceState,
   AiScanResult
 } from './types';
-import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
+import { fetchGoogleCalendarEvents, runWithGoogleTokenRefresh } from './utils/googleCalendar';
 import { getStorageItem, setStorageItem, getInitialStorageItem } from './utils/extensionStorage';
-import { updateLayoutModePreference } from './utils/apiClient';
+import { updateLayoutModePreference, syncIcsFeed, getApiBaseUrl } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
+import { filterAllowedNotifications, mergeNotifications, reconcileSyncedEvents } from './utils/syncNotifications';
 import {
   DEFAULT_POMODORO_SETTINGS,
   type PomodoroSettings,
@@ -95,7 +96,7 @@ export const ExtensionApp: React.FC = () => {
 
         if (savedEvents) setEvents(savedEvents);
         if (savedNotifs) {
-          setNotifications(savedNotifs.filter((n: UnifiedNotification) => n.portal !== 'Alice' && n.portal !== 'Valutami'));
+          setNotifications(filterAllowedNotifications(savedNotifs));
         }
         if (savedTodos) setTodos(savedTodos);
         if (savedSnippets) setSnippets(savedSnippets);
@@ -180,49 +181,75 @@ export const ExtensionApp: React.FC = () => {
     setStorageItem('unihub_pomodoro_settings', pomodoroSettings);
   }, [pomodoroSettings]);
 
+  const latestEventsRef = useRef<CalendarEvent[]>(events);
+  latestEventsRef.current = events;
+
   // Periodic Auto-Sync every 15 minutes
   useEffect(() => {
     const SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
     const syncAllFeeds = async () => {
       console.log('[UniHub Extension] 🔄 Auto-sync in background...');
+      let workingEvents = latestEventsRef.current;
 
-      // 1. Google Calendar sync
-      if (sources.googleConnected && sources.googleAccessToken) {
+      // 1. Google Calendar sync (rinnova automaticamente il token in silenzio se scaduto dopo il riavvio del browser)
+      if (sources.googleConnected) {
         try {
-          const gcalEvents = await fetchGoogleCalendarEvents(sources.googleAccessToken);
+          const gcalEvents = await runWithGoogleTokenRefresh({
+            accessToken: sources.googleAccessToken,
+            googleConnected: sources.googleConnected,
+            loginHint: sources.googleAccountEmail,
+            interactiveFallback: false,
+            onTokenRefreshed: (auth) => {
+              setSources(prev => ({
+                ...prev,
+                googleConnected: true,
+                googleAccessToken: auth.accessToken,
+                googleAccountEmail: auth.email || prev.googleAccountEmail
+              }));
+            },
+            operation: (token) => fetchGoogleCalendarEvents(token)
+          });
           if (gcalEvents && gcalEvents.length >= 0) {
-            setEvents(prev => {
-              const nonGoogle = prev.filter(e => e.source !== 'google');
-              return [...gcalEvents, ...nonGoogle];
+            const res = reconcileSyncedEvents({
+              prevEvents: workingEvents,
+              incomingEvents: gcalEvents,
+              portal: 'Google',
+              sourceFilter: 'google'
             });
-            console.log(`[UniHub Extension] ✅ Google Calendar sincronizzato: ${gcalEvents.length} eventi`);
+            workingEvents = res.nextEvents;
+            latestEventsRef.current = workingEvents;
+            setEvents(workingEvents);
+            if (res.newNotifications.length > 0) {
+              setNotifications(prev => mergeNotifications(prev, res.newNotifications));
+            }
+            console.log(`[UniHub Extension] ✅ Google Calendar sincronizzato: ${gcalEvents.length} eventi (+${res.addedCount}, ~${res.updatedCount})`);
           }
         } catch (err: any) {
           console.warn('[UniHub Extension] ⚠️ Errore Google Calendar:', err.message);
         }
       }
 
-      // 2. iCal Feeds
+      // 2. iCal Feeds (Teams)
       if (sources.icsFeeds && sources.icsFeeds.length > 0) {
         for (const feed of sources.icsFeeds) {
           try {
-            const res = await fetch('http://localhost:3001/api/ical/parse', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ url: feed.url })
-            });
-
-            if (res.ok) {
-              const data = await res.json();
-              if (data.events && data.events.length > 0) {
-                setEvents(prev => {
-                  const existingIds = new Set(prev.map(e => e.id));
-                  const fresh = data.events.filter((e: any) => !existingIds.has(e.id));
-                  return [...fresh, ...prev];
-                });
-                console.log(`[UniHub Extension] ✅ Feed "${feed.name}" aggiornato: ${data.events.length} eventi`);
+            const data = await syncIcsFeed(feed);
+            if (data.events && data.events.length > 0) {
+              const res = reconcileSyncedEvents({
+                prevEvents: workingEvents,
+                incomingEvents: data.events,
+                portal: 'Teams',
+                sourceFilter: 'teams_ics',
+                feedName: feed.name
+              });
+              workingEvents = res.nextEvents;
+              latestEventsRef.current = workingEvents;
+              setEvents(workingEvents);
+              if (res.newNotifications.length > 0) {
+                setNotifications(prev => mergeNotifications(prev, res.newNotifications));
               }
+              console.log(`[UniHub Extension] ✅ Feed "${feed.name}" aggiornato: ${data.events.length} eventi (+${res.addedCount}, ~${res.updatedCount})`);
             }
           } catch (feedErr: any) {
             console.warn(`[UniHub Extension] ⚠️ Errore feed "${feed.name}":`, feedErr.message);
@@ -328,7 +355,7 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
     console.log('[UniHub Extension] 🚀 Scansione testo attivo:', { pageTitle, pageUrl, length: pageText.length });
 
     try {
-      const res = await fetch('http://localhost:3001/api/scan', {
+      const res = await fetch(`${getApiBaseUrl()}/scan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: scanAbortControllerRef.current?.signal,
@@ -362,29 +389,6 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
     if (isPopup) {
       document.documentElement.classList.add('extension-popup');
       document.body.classList.add('extension-popup');
-
-      // When the floating extension popup is closed, automatically request to reopen the sidebar
-      // and reset action popup back to sidebar mode
-      const handlePopupClose = () => {
-        const extAPI: any = typeof browser !== 'undefined' ? browser : (typeof chrome !== 'undefined' ? chrome : null);
-        try {
-          extAPI?.action?.setPopup?.({ popup: '' });
-        } catch {}
-        try {
-          extAPI?.browserAction?.setPopup?.({ popup: '' });
-        } catch {}
-
-        if (extAPI?.runtime?.sendMessage) {
-          extAPI.runtime.sendMessage({ type: 'POPUP_CLOSED_REOPEN_SIDEBAR' }).catch(() => {});
-        }
-      };
-
-      window.addEventListener('beforeunload', handlePopupClose);
-      window.addEventListener('pagehide', handlePopupClose);
-      return () => {
-        window.removeEventListener('beforeunload', handlePopupClose);
-        window.removeEventListener('pagehide', handlePopupClose);
-      };
     } else {
       document.documentElement.classList.remove('extension-popup');
       document.body.classList.remove('extension-popup');
@@ -396,85 +400,110 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
 
     if (isPopup) {
       // Currently in extension popup: dock back to sidebar and close this popup!
-      // 1. Reset toolbar action popup so clicks open sidebar
+      // 1. Trigger sidebar/sidePanel open IMMEDIATELY while user click gesture is active (no prior awaits!)
+      const openTasks: Promise<any>[] = [];
+
+      // Firefox sidebarAction MUST be called synchronously in user input handler before any await
+      if (extAPI?.sidebarAction?.open) {
+        try {
+          const p = extAPI.sidebarAction.open();
+          if (p && typeof p.then === 'function') {
+            openTasks.push(p.catch((err: any) => console.warn('Could not open Firefox sidebar:', err)));
+          }
+        } catch (err) {
+          console.warn('Could not open Firefox sidebar directly:', err);
+        }
+      }
+
+      // Chrome sidePanel MUST also be invoked directly off the user gesture without prior storage awaits
+      if (typeof chrome !== 'undefined' && chrome.sidePanel && typeof chrome.sidePanel.open === 'function') {
+        const chromeOpenPromise = new Promise<void>((resolve) => {
+          const tryOpenWindow = () => {
+            if (!chrome.windows?.getLastFocused) {
+              resolve();
+              return;
+            }
+            chrome.windows.getLastFocused((win: any) => {
+              if (win?.id) {
+                (chrome.sidePanel as any)
+                  .open({ windowId: win.id })
+                  .catch(() => {})
+                  .finally(resolve);
+              } else {
+                resolve();
+              }
+            });
+          };
+
+          if (chrome.tabs?.query) {
+            chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs: any[]) => {
+              const activeTab = tabs && tabs[0];
+              if (activeTab?.id) {
+                (chrome.sidePanel as any)
+                  .open({ tabId: activeTab.id })
+                  .then(() => resolve())
+                  .catch(() => tryOpenWindow());
+              } else {
+                tryOpenWindow();
+              }
+            });
+          } else {
+            tryOpenWindow();
+          }
+        });
+        openTasks.push(chromeOpenPromise);
+      }
+
+      // 2. Reset toolbar action popup & persist sidebar mode in parallel
       try {
         extAPI?.action?.setPopup?.({ popup: '' });
       } catch {}
       try {
         extAPI?.browserAction?.setPopup?.({ popup: '' });
       } catch {}
+      if (typeof chrome !== 'undefined' && chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === 'function') {
+        openTasks.push(chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}));
+      }
 
-      setStorageItem('unihub_launch_mode', 'sidebar');
+      openTasks.push(setStorageItem('unihub_launch_mode', 'sidebar'));
       updateLayoutModePreference('sidebar').catch(() => {});
 
-      // 2. Re-enable Chrome sidePanel behavior on action click
-      if (typeof chrome !== 'undefined' && chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === 'function') {
-        try {
-          await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-        } catch {}
-      }
-
-      // 3. Open sidebar/sidePanel directly while user gesture is active
-      // Chrome sidePanel
-      if (typeof chrome !== 'undefined' && chrome.sidePanel && typeof chrome.sidePanel.open === 'function') {
-        try {
-          const currentWin = await chrome.windows?.getCurrent();
-          if (currentWin?.id) {
-            await chrome.sidePanel.open({ windowId: currentWin.id });
-          }
-        } catch (err) {
-          console.warn('Could not open Chrome sidePanel with windowId, trying active tab:', err);
-          try {
-            const tabs: any = await new Promise(resolve => {
-              if (chrome.tabs?.query) {
-                chrome.tabs.query({ active: true, currentWindow: true }, resolve);
-              } else {
-                resolve([]);
-              }
-            });
-            if (tabs && tabs[0]?.id) {
-              await chrome.sidePanel.open({ tabId: tabs[0].id });
-            }
-          } catch (tabErr) {
-            console.warn('Could not open Chrome sidePanel:', tabErr);
-          }
-        }
-      }
-
-      // Firefox sidebarAction
-      if (extAPI?.sidebarAction?.open) {
-        try {
-          await extAPI.sidebarAction.open();
-        } catch (err) {
-          console.warn('Could not open Firefox sidebar directly:', err);
-        }
-      }
-
-      // 4. Notify background script
       if (extAPI?.runtime?.sendMessage) {
-        try {
-          await extAPI.runtime.sendMessage({ type: 'DOCK_TO_SIDEBAR' });
-        } catch {}
+        openTasks.push(extAPI.runtime.sendMessage({ type: 'DOCK_TO_SIDEBAR' }).catch(() => {}));
       }
 
-      // 5. Close this popup bubble AFTER sidebar has been instructed to open
+      // 3. Close this popup bubble only after storage, behavior & sidebar open settle
+      await Promise.allSettled(openTasks);
       window.close();
       return;
     }
 
     // Currently in sidebar: switch to extension toolbar popup!
-    // 1. Set popup URL
+    // Run ALL gesture-sensitive & persistence dispatch calls SYNCHRONOUSLY before awaiting or closing the panel
+    try {
+      localStorage.setItem('unihub_launch_mode', JSON.stringify('popup'));
+    } catch {}
+    setStorageItem('unihub_launch_mode', 'popup').catch(() => {});
+    updateLayoutModePreference('floating').catch(() => {});
+
     try {
       extAPI?.action?.setPopup?.({ popup: 'sidepanel.html?mode=popup' });
     } catch {}
     try {
       extAPI?.browserAction?.setPopup?.({ popup: 'sidepanel.html?mode=popup' });
     } catch {}
+    if (typeof chrome !== 'undefined' && chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === 'function') {
+      chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+    }
 
-    setStorageItem('unihub_launch_mode', 'popup');
-    updateLayoutModePreference('floating').catch(() => {});
+    // Notify background script FIRST so service worker also persists mode & cleans up sidePanel
+    if (extAPI?.runtime?.sendMessage) {
+      try {
+        extAPI.runtime.sendMessage({ type: 'SWITCH_TO_POPUP' }).catch(() => {});
+      } catch {}
+    }
 
-    // 2. Open popup directly (user click gesture!)
+    // Open toolbar popup directly while user click gesture is active
     try {
       if (extAPI?.action?.openPopup) {
         extAPI.action.openPopup().catch(() => {});
@@ -483,26 +512,24 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
       }
     } catch {}
 
-    // 3. Notify background to also trigger openPopup if needed
-    if (extAPI?.runtime?.sendMessage) {
-      extAPI.runtime.sendMessage({ type: 'SWITCH_TO_POPUP' }).catch(() => {});
-    }
-
-    // 4. Automatically close the sidebar / side panel!
-    // Firefox:
+    // Automatically close the sidebar / side panel IMMEDIATELY inside the same user gesture!
+    // Firefox: sidebarAction.close() MUST run synchronously before any await
     if (extAPI?.sidebarAction?.close) {
       try {
-        extAPI.sidebarAction.close();
+        const res = extAPI.sidebarAction.close();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
       } catch (err) {
         console.warn('Could not auto-close sidebar in Firefox:', err);
       }
     }
 
-    // Chrome:
+    // Chrome: try native sidePanel.close (Chrome 141+), always falling back to window.close()
     if (typeof chrome !== 'undefined' && chrome.sidePanel) {
-      if (typeof (chrome.sidePanel as any).close === 'function') {
+      if (typeof (chrome.sidePanel as any).close === 'function' && chrome.windows?.getLastFocused) {
         try {
-          chrome.windows?.getCurrent((win: any) => {
+          chrome.windows.getLastFocused((win: any) => {
             if (win?.id) {
               (chrome.sidePanel as any).close({ windowId: win.id }).catch(() => {
                 window.close();
@@ -515,9 +542,10 @@ Iscrizioni aperte su Moodle entro il 10 Dicembre.`;
           window.close();
         }
       } else {
-        // In Chrome < 141, window.close() inside the side panel view dismisses it
         window.close();
       }
+    } else if (typeof window !== 'undefined' && !extAPI?.sidebarAction?.close) {
+      window.close();
     }
   };
 

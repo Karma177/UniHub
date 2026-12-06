@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { CalendarSourceState, CalendarEvent } from '../../types';
-import { connectGoogleCalendar, fetchGoogleCalendarEvents } from '../../utils/googleCalendar';
-import { getAuthToken, getProfile, linkGoogleAccount, unlinkGoogleAccount } from '../../utils/apiClient';
+import {
+  connectGoogleCalendar,
+  fetchGoogleCalendarEvents,
+  isGoogleAuthError
+} from '../../utils/googleCalendar';
+import { getAuthToken, fetchRemoteSync, linkGoogleAccount, unlinkGoogleAccount, syncIcsFeed, getApiBaseUrl } from '../../utils/apiClient';
 import {
   X,
   Calendar,
@@ -57,8 +61,8 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
       try {
         const sessionToken = await getAuthToken();
         if (!sessionToken) return;
-        const profile = await getProfile();
-        const savedTokens = profile?.authTokens;
+        const remote = await fetchRemoteSync();
+        const savedTokens = remote?.authTokens;
         if (active && savedTokens?.google_connected) {
           setSources(prev => ({
             ...prev,
@@ -98,8 +102,8 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
       // Prima di richiedere il login OAuth, controlla se l'utente loggato ha già un collegamento/token salvato nel DB
       const sessionToken = await getAuthToken();
       if (sessionToken) {
-        const profile = await getProfile();
-        const savedTokens = profile?.authTokens;
+        const remote = await fetchRemoteSync();
+        const savedTokens = remote?.authTokens;
         if (savedTokens?.google_connected && (savedTokens.google_access_token || savedTokens.google_account_email)) {
           setSources(prev => ({
             ...prev,
@@ -179,13 +183,13 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
       if (!tokenToUse) {
         const sessionToken = await getAuthToken();
         if (sessionToken) {
-          const profile = await getProfile();
-          if (profile?.authTokens?.google_access_token) {
-            tokenToUse = profile.authTokens.google_access_token;
+          const remote = await fetchRemoteSync();
+          if (remote?.authTokens?.google_access_token) {
+            tokenToUse = remote.authTokens.google_access_token;
             setSources(prev => ({
               ...prev,
               googleConnected: true,
-              googleAccountEmail: profile.authTokens.google_account_email || prev.googleAccountEmail,
+              googleAccountEmail: remote.authTokens.google_account_email || prev.googleAccountEmail,
               googleAccessToken: tokenToUse
             }));
           }
@@ -202,8 +206,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
           setTimeout(() => setGcalSuccessToast(null), 4000);
           return;
         } catch (syncErr: any) {
-          const msg = String(syncErr?.message || '');
-          if (!msg.includes('scaduta') && !msg.includes('401') && !msg.includes('Invalid Credentials')) {
+          if (!isGoogleAuthError(syncErr)) {
             throw syncErr;
           }
         }
@@ -245,24 +248,15 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
     setIsLoadingFeed(true);
     setFeedError(null);
     try {
-      const res = await fetch('/api/mock/teams.ics');
-      if (!res.ok) throw new Error('Errore nel caricamento del feed demo');
-      const icsText = await res.text();
-
-      const parseRes = await fetch('/api/ical/parse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rawIcs: icsText })
-      });
-
-      const data = await parseRes.json();
+      const feedId = 'feed-demo-teams';
+      const demoFeedUrl = `${getApiBaseUrl()}/mock/teams.ics`;
+      const data = await syncIcsFeed({ id: feedId, url: demoFeedUrl });
       if (data.events && data.events.length > 0) {
-        const feedId = 'feed-demo-teams';
         const updatedFeeds = sources.icsFeeds.filter(f => f.id !== feedId);
         updatedFeeds.push({
           id: feedId,
           name: 'Lezioni Teams — Ingegneria Informatica',
-          url: 'http://localhost:3001/api/mock/teams.ics',
+          url: demoFeedUrl,
           lastUpdated: new Date().toISOString(),
           eventCount: data.events.length
         });
@@ -289,16 +283,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
     setFeedError(null);
 
     try {
-      const parseRes = await fetch('/api/ical/parse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: newFeedUrl })
-      });
-
-      const data = await parseRes.json();
-      if (!parseRes.ok) {
-        throw new Error(data.error || 'Impossibile leggere il feed iCal specificato');
-      }
+      const data = await syncIcsFeed({ url: newFeedUrl });
 
       const feedId = 'feed-' + Math.random().toString(36).substring(2, 9);
       const feedName = newFeedName.trim() || 'Feed iCal Universitario';

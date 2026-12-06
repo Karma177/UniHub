@@ -58,9 +58,10 @@ console.log('Test 2: Verification of Alice & Valutami removal from INITIAL_NOTIF
   // Verify portals present
   const portals = new Set(INITIAL_NOTIFICATIONS.map(n => n.portal));
   console.log('  Active notification portals in mockData:', Array.from(portals));
-  assert.ok(portals.has('Moodle'));
   assert.ok(portals.has('Teams'));
+  assert.ok(portals.has('Google'));
   assert.ok(portals.has('Email'));
+  assert.ok(!portals.has('Moodle'), 'INITIAL_NOTIFICATIONS must not contain Moodle notifications');
   assert.ok(!portals.has('Alice'));
   assert.ok(!portals.has('Valutami'));
 
@@ -217,11 +218,12 @@ console.log('Test 4: Component source verification for Acceptance Criteria');
   const notifCode = fs.readFileSync('src/components/UniHubExtension/UnifiedNotificationsView.tsx', 'utf-8');
   assert.ok(!notifCode.includes("'all', 'Moodle', 'Teams', 'Alice'"), 'UnifiedNotificationsView portal filters must not include Alice');
   assert.ok(!notifCode.includes("'Valutami', 'Email'"), 'UnifiedNotificationsView portal filters must not include Valutami');
-  assert.ok(notifCode.includes("n.portal !== 'Alice' && n.portal !== 'Valutami'"), 'UnifiedNotificationsView must strictly filter Alice and Valutami');
+  assert.ok(!notifCode.includes('aria-label="Moodle"'), 'UnifiedNotificationsView must remove Moodle portal filter');
+  assert.ok(notifCode.includes('filterAllowedNotifications'), 'UnifiedNotificationsView must strictly filter excluded portals');
   assert.ok(notifCode.includes('navigator.clipboard.writeText'), 'UnifiedNotificationsView must write to real clipboard');
   assert.ok(!notifCode.includes('Centro Notifiche') && !notifCode.includes('CENTRO NOTIFICHE'), 'UnifiedNotificationsView must remove Centro Notifiche title');
   assert.ok(!notifCode.includes('Non letti') && !notifCode.includes('onlyUnread'), 'UnifiedNotificationsView must remove Non letti filter');
-  assert.ok(notifCode.includes('BookOpen') && notifCode.includes('Users') && notifCode.includes('Mail'), 'UnifiedNotificationsView must use icon-only portal filters');
+  assert.ok(notifCode.includes('Users') && notifCode.includes('Calendar') && notifCode.includes('Mail'), 'UnifiedNotificationsView must use icon-only portal filters (Teams, Google, Email)');
   assert.ok(notifCode.includes('aria-label="Segna tutti letti"') && notifCode.includes('aria-label="Crea To-Do"') && notifCode.includes('aria-label="Aggiungi a Calendario"'), 'UnifiedNotificationsView must preserve accessible aria-labels on icon buttons');
 
   // 4c: UniHubHeader:
@@ -440,22 +442,24 @@ console.log('Test 5: React Component Rendering and DOM Inspection');
   // Must NOT contain Alice or Valutami, Centro Notifiche, or Non letti
   assert.ok(!notifHtml.includes('Alice'), 'Rendered notifications must not contain Alice');
   assert.ok(!notifHtml.includes('Valutami'), 'Rendered notifications must not contain Valutami');
+  assert.ok(!notifHtml.includes('Moodle'), 'Rendered notifications must not contain removed Moodle section');
+  assert.ok(!notifHtml.includes('aria-label="Moodle"'), 'Notifications must not render Moodle filter');
   assert.ok(!notifHtml.includes('Centro Notifiche'), 'Rendered notifications must not show Centro Notifiche title');
   assert.ok(!notifHtml.includes('Non letti'), 'Rendered notifications must not render Non letti filter');
   assert.ok(!notifHtml.includes('>Crea To-Do<'), 'Crea To-Do must be icon-only without visible button text');
   assert.ok(!notifHtml.includes('>Segna tutti letti<'), 'Segna tutti letti must be icon-only without visible button text');
   assert.ok(notifHtml.includes('aria-label="Tutti"'), 'Notifications must render Tutti filter button');
-  assert.ok(notifHtml.includes('aria-label="Moodle"'), 'Notifications must render Moodle icon-only filter');
   assert.ok(notifHtml.includes('aria-label="Teams"'), 'Notifications must render Teams icon-only filter');
+  assert.ok(notifHtml.includes('aria-label="Google Calendar"'), 'Notifications must render Google Calendar icon-only filter');
   assert.ok(notifHtml.includes('aria-label="Email"'), 'Notifications must render Email icon-only filter');
   assert.ok(notifHtml.includes('aria-label="Segna tutti letti"'), 'Notifications must render Segna tutti letti icon button');
   assert.ok(notifHtml.includes('aria-label="Crea To-Do"'), 'Notification cards must render Crea To-Do icon button');
   assert.ok(notifHtml.includes('aria-label="Aggiungi a Calendario"'), 'Notification cards must render Aggiungi a Calendario icon button');
   assert.ok(notifHtml.includes('aria-label="Copia"'), 'Notification cards must render Copia icon button');
   assert.ok(notifHtml.includes('aria-label="Segna letto"'), 'Unread notification cards must render Segna letto icon button');
-  assert.ok(notifHtml.includes('Moodle'), 'Rendered notifications must contain Moodle');
+  assert.ok(notifHtml.includes('Google'), 'Rendered notifications must contain Google');
   assert.ok(notifHtml.includes('Teams'), 'Rendered notifications must contain Teams');
-  console.log('  ✓ 5b: UnifiedNotificationsView rendered successfully with icon-only controls and Alice/Valutami excluded.');
+  console.log('  ✓ 5b: UnifiedNotificationsView rendered successfully with icon-only controls and Alice/Valutami/Moodle excluded.');
 
   // 5c: Render UniHubHeader
   const headerHtml = ReactDOMServer.renderToString(
@@ -1112,13 +1116,14 @@ console.log('Test 10: Complete Refactor Verification');
   assert.ok(calendarCode.includes('Personalizzata'), 'UnifiedCalendarView must provide Personalizzata option for custom end time');
   assert.ok(calendarCode.includes('timeGridScrollRef'), 'UnifiedCalendarView must feature scrollable time grid viewport with ref');
   assert.ok(calendarCode.includes('scrollTo'), 'UnifiedCalendarView must automatically scroll to current hour');
-  assert.ok(calendarCode.includes('placeholder="05-11-26"'), 'UnifiedCalendarView must ask for date in gg-mm-aa format');
+  assert.ok(calendarCode.includes('placeholder="05/11/26"'), 'UnifiedCalendarView must ask for date in gg/mm/aa format');
   assert.ok(calendarCode.includes('Prossimi mesi'), 'UnifiedCalendarView must feature Prossimi mesi collapsible section for >30gg');
 
   const todoCode = fs.readFileSync('src/components/UniHubExtension/TodoListView.tsx', 'utf-8');
   assert.ok(todoCode.includes('Tutti') && todoCode.includes('Da fare') && todoCode.includes('Fatti'), 'TodoListView must feature in-line segmented filter with Tutti, Da fare, Fatti');
   assert.ok(todoCode.includes('sortedTodos'), 'TodoListView must sort tasks by urgency with completed at bottom');
-  assert.ok(todoCode.includes('Scadenza (gg-mm-aa)'), 'TodoListView must ask for deadline in gg-mm-aa format');
+  assert.ok(todoCode.includes('Scadenza (gg/mm/aa)'), 'TodoListView must ask for deadline in gg/mm/aa format');
+  assert.ok(todoCode.includes('applyItalianSlashDateInputWithCaret') && todoCode.includes('formatItalianSlashDate(now)'), 'TodoListView must prefill today slash date and use caret-preserving auto-slash input');
 
   const clipboardCode = fs.readFileSync('src/components/UniHubExtension/ClipboardView.tsx', 'utf-8');
   assert.ok(clipboardCode.includes('role="button"'), 'ClipboardView card must be clickable to copy');
@@ -1158,14 +1163,16 @@ console.log('Test 10: Complete Refactor Verification');
       title: 'Lezione Basi di Dati (Scaduta)',
       start: '2026-11-30T04:09:00',
       end: '2026-11-30T06:09:00',
-      category: 'lezione' as const
+      category: 'lezione' as const,
+      source: 'unihub' as const
     },
     {
       id: 'fut1',
       title: 'Esercitazione Futura',
       start: '2026-11-30T15:30:00',
       end: '2026-11-30T17:30:00',
-      category: 'lezione' as const
+      category: 'lezione' as const,
+      source: 'unihub' as const
     }
   ];
   const listRenderHtml = ReactDOMServer.renderToString(
@@ -1812,13 +1819,16 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS users'), 'schema.sql must define users table');
   assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_sessions'), 'schema.sql must define user_sessions table');
   assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_preferences'), 'schema.sql must define user_preferences table');
-  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_auth_tokens'), 'schema.sql must define user_auth_tokens table');
-  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS calendar_events'), 'schema.sql must define calendar_events table');
-  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS todo_items'), 'schema.sql must define todo_items table');
-  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS clipboard_snippets'), 'schema.sql must define clipboard_snippets table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_e2ee_keys'), 'schema.sql must define user_e2ee_keys table');
+  assert.ok(schemaContent.includes('CREATE TABLE IF NOT EXISTS user_passkeys'), 'schema.sql must define user_passkeys table');
+  assert.ok(!schemaContent.includes('CREATE TABLE IF NOT EXISTS calendar_events'), 'schema.sql must NOT define plaintext calendar_events table');
+  assert.ok(!schemaContent.includes('CREATE TABLE IF NOT EXISTS todo_items'), 'schema.sql must NOT define plaintext todo_items table');
+  assert.ok(!schemaContent.includes('CREATE TABLE IF NOT EXISTS clipboard_snippets'), 'schema.sql must NOT define plaintext clipboard_snippets table');
+  assert.ok(!schemaContent.includes('CREATE TABLE IF NOT EXISTS pomodoro_tasks'), 'schema.sql must NOT define plaintext pomodoro_tasks table');
+  assert.ok(!schemaContent.includes('CREATE TABLE IF NOT EXISTS user_auth_tokens'), 'schema.sql must NOT define plaintext user_auth_tokens table');
   assert.ok(schemaContent.includes('layout_mode'), 'schema.sql user_preferences must include layout_mode');
-  assert.ok(schemaContent.includes('gemini_api_key'), 'schema.sql user_preferences must include gemini_api_key');
-  console.log('  ✓ 14a: server/schema.sql contains all required tables, constraints, and indexes.');
+  assert.ok(!schemaContent.includes('gemini_api_key'), 'schema.sql must NOT store gemini_api_key in plaintext');
+  console.log('  ✓ 14a: server/schema.sql contains strictly E2EE tables and zero plaintext tables.');
 
   // 14b: Inizializzazione DatabaseManager in-memory da schema.sql
   const { DatabaseManager } = await import('../server/db');
@@ -1845,7 +1855,8 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
     return new Promise((resolve) => {
       const server = http.createServer(app);
       server.listen(0, '127.0.0.1', () => {
-        const port = server.address().port;
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 0;
         const reqPayload = body ? JSON.stringify(body) : undefined;
         const headers: Record<string, string> = {
           'Content-Type': 'application/json'
@@ -1963,31 +1974,99 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
     copiedAt: new Date().toISOString()
   };
 
-  const pushRes = await simulateRequest(
+  const {
+    generateRecoveryKey,
+    generateSaltBase64,
+    generateDek,
+    derivePasswordKek,
+    deriveRecoveryKek,
+    deriveRecoveryAuthProof,
+    wrapDek,
+    unwrapDek,
+    encryptVaultPayload,
+    decryptVaultPayload
+  } = await import('../src/utils/e2eeCrypto');
+
+  async function initTestE2eeVault(token: string, userPass: string, initialPayload: any) {
+    const saltB64 = generateSaltBase64();
+    const iterations = 10000;
+    const dek = await generateDek();
+    const recKey = generateRecoveryKey();
+    const pwdKek = await derivePasswordKek(userPass, saltB64, iterations);
+    const recKek = await deriveRecoveryKek(recKey, saltB64, iterations);
+    const encryptedVault = await encryptVaultPayload(initialPayload, dek);
+    const res = await simulateRequest(
+      'POST',
+      '/api/e2ee/setup',
+      {
+        kdfSalt: saltB64,
+        kdfIterations: iterations,
+        wrappedDekPassword: await wrapDek(dek, pwdKek),
+        wrappedDekRecovery: await wrapDek(dek, recKek),
+        recoveryAuthProof: await deriveRecoveryAuthProof(recKey, saltB64),
+        encryptedVault
+      },
+      token
+    );
+    assert.strictEqual(res.status, 200);
+    return { dek, saltB64, iterations, recKey };
+  }
+
+  // Tentativo di inviare dati in chiaro senza encryptedVault deve essere respinto con 400 E2EE_REQUIRED
+  const rejectPlainRes = await simulateRequest(
     'POST',
     '/api/sync',
     {
-      preferences: { layout_mode: 'floating', gemini_api_key: 'AIzaSyTestApiKeyMock' },
-      authTokens: {
-        google_connected: 1,
-        google_account_email: 'm.rossi@studenti.unipi.it',
-        teams_connected: 1,
-        teams_ics_url: 'https://teams.microsoft.com/ical/sample.ics'
-      },
       events: [testEvent],
       todos: [testTodo],
       snippets: [testSnippet]
     },
     tokenClient1
   );
-  assert.strictEqual(pushRes.status, 200, 'POST /api/sync should return 200 OK');
-  assert.strictEqual(pushRes.body.data.events.length, 1);
-  assert.strictEqual(pushRes.body.data.todos.length, 1);
-  assert.strictEqual(pushRes.body.data.snippets.length, 1);
-  assert.strictEqual(pushRes.body.data.preferences.layout_mode, 'floating');
-  assert.strictEqual(pushRes.body.data.preferences.gemini_api_key, 'AIzaSyTestApiKeyMock');
+  assert.strictEqual(rejectPlainRes.status, 400, 'POST /api/sync must reject unencrypted user data');
+  assert.strictEqual(rejectPlainRes.body.error, 'E2EE_REQUIRED');
 
-  // 14g: Sincronizzazione cross-client (Client 2 accede con le credenziali di mario_rossi e recupera i dati)
+  const marioVault = await initTestE2eeVault(tokenClient1, plainPass, {
+    events: [testEvent],
+    todos: [testTodo],
+    snippets: [testSnippet],
+    gemini_api_key: 'AIzaSyTestApiKeyMock',
+    authTokens: {
+      google_connected: 1,
+      google_account_email: 'm.rossi@studenti.unipi.it',
+      teams_connected: 1,
+      teams_ics_url: 'https://teams.microsoft.com/ical/sample.ics'
+    }
+  });
+
+  const prefPushRes = await simulateRequest(
+    'POST',
+    '/api/sync',
+    {
+      preferences: { layout_mode: 'floating' },
+      encryptedVault: await encryptVaultPayload(
+        {
+          events: [testEvent],
+          todos: [testTodo],
+          snippets: [testSnippet],
+          gemini_api_key: 'AIzaSyTestApiKeyMock',
+          authTokens: {
+            google_connected: 1,
+            google_account_email: 'm.rossi@studenti.unipi.it',
+            teams_connected: 1,
+            teams_ics_url: 'https://teams.microsoft.com/ical/sample.ics'
+          }
+        },
+        marioVault.dek
+      )
+    },
+    tokenClient1
+  );
+  assert.strictEqual(prefPushRes.status, 200, 'POST /api/sync should return 200 OK with encryptedVault');
+  assert.strictEqual(prefPushRes.body.data.preferences.layout_mode, 'floating');
+  assert.strictEqual(prefPushRes.body.data.e2ee.enabled, true);
+
+  // 14g: Sincronizzazione cross-client (Client 2 accede con le credenziali di mario_rossi e decifra il vault)
   const client2Login = await simulateRequest('POST', '/api/auth/login', {
     username: 'mario_rossi',
     password: plainPass
@@ -1997,16 +2076,20 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
 
   const client2Sync = await simulateRequest('GET', '/api/sync', undefined, tokenClient2);
   assert.strictEqual(client2Sync.status, 200);
-  assert.strictEqual(client2Sync.body.events.length, 1);
-  assert.strictEqual(client2Sync.body.events[0].id, 'ev-synced-1');
-  assert.strictEqual(client2Sync.body.events[0].title, 'Esame di Algoritmi e Strutture Dati');
-  assert.strictEqual(client2Sync.body.todos.length, 1);
-  assert.strictEqual(client2Sync.body.todos[0].title, 'Consegnare relazione Progetto Basi di Dati');
-  assert.strictEqual(client2Sync.body.snippets.length, 1);
-  assert.strictEqual(client2Sync.body.snippets[0].title, 'Link Teams Ricevimento');
   assert.strictEqual(client2Sync.body.preferences.layout_mode, 'floating');
-  assert.strictEqual(client2Sync.body.authTokens.google_connected, 1);
-  console.log('  ✓ 14e-g: Protected /api/sync verified with multi-client cross-session synchronization.');
+  const client2Kek = await derivePasswordKek(plainPass, client2Sync.body.e2ee.kdfSalt, client2Sync.body.e2ee.kdfIterations);
+  const client2Dek = await unwrapDek(client2Sync.body.e2ee.wrappedDekPassword, client2Kek);
+  const client2Decrypted = await decryptVaultPayload<any>(client2Sync.body.e2ee.encryptedVault, client2Dek);
+  assert.strictEqual(client2Decrypted.events.length, 1);
+  assert.strictEqual(client2Decrypted.events[0].id, 'ev-synced-1');
+  assert.strictEqual(client2Decrypted.events[0].title, 'Esame di Algoritmi e Strutture Dati');
+  assert.strictEqual(client2Decrypted.todos.length, 1);
+  assert.strictEqual(client2Decrypted.todos[0].title, 'Consegnare relazione Progetto Basi di Dati');
+  assert.strictEqual(client2Decrypted.snippets.length, 1);
+  assert.strictEqual(client2Decrypted.snippets[0].title, 'Link Teams Ricevimento');
+  assert.strictEqual(client2Decrypted.gemini_api_key, 'AIzaSyTestApiKeyMock');
+  assert.strictEqual(client2Decrypted.authTokens.google_connected, 1);
+  console.log('  ✓ 14e-g: Protected E2EE /api/sync verified with multi-client cross-session synchronization.');
 
   // 14h: PUT /api/sync/preferences
   const updatePrefRes = await simulateRequest(
@@ -2071,24 +2154,19 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.strictEqual(regWipe.status, 201);
   const wipeToken = regWipe.body.token;
 
-  // Salva dati nel cloud per giovanni_wipe
-  await simulateRequest(
-    'POST',
-    '/api/sync',
-    {
-      events: [
-        { id: 'w-ev-1', title: 'Lezione Fisica Generale', start: '2026-12-01T09:00:00Z', category: 'lezione', source: 'unihub' },
-        { id: 'w-ev-2', title: 'Tutorato Geometria', start: '2026-12-02T11:00:00Z', category: 'lezione', source: 'unihub' }
-      ],
-      todos: [
-        { id: 'w-td-1', text: 'Esercizi Elettromagnetismo', priority: 'alta', completed: false }
-      ],
-      snippets: [
-        { id: 'w-sn-1', label: 'Codice Teams Fisica', text: 'xyz123', category: 'Appunti' }
-      ]
-    },
-    wipeToken
-  );
+  // Salva vault E2EE nel cloud per giovanni_wipe
+  await initTestE2eeVault(wipeToken, userWipePass, {
+    events: [
+      { id: 'w-ev-1', title: 'Lezione Fisica Generale', start: '2026-12-01T09:00:00Z', category: 'lezione', source: 'unihub' },
+      { id: 'w-ev-2', title: 'Tutorato Geometria', start: '2026-12-02T11:00:00Z', category: 'lezione', source: 'unihub' }
+    ],
+    todos: [
+      { id: 'w-td-1', text: 'Esercizi Elettromagnetismo', priority: 'alta', completed: false }
+    ],
+    snippets: [
+      { id: 'w-sn-1', label: 'Codice Teams Fisica', text: 'xyz123', category: 'Appunti' }
+    ]
+  });
 
   // Logout (simula chiusura sessione e cancellazione totale cache locale)
   await simulateRequest('POST', '/api/auth/logout', undefined, wipeToken);
@@ -2101,59 +2179,70 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.strictEqual(reloginRes.status, 200);
   const newSessionToken = reloginRes.body.token;
 
-  // Verifica che chiamando la sync remota tutti i dati salvati prima siano perfettamente intatti
+  // Verifica che chiamando la sync remota + decrypt tutti i dati salvati prima siano perfettamente intatti
   const restoredSync = await simulateRequest('GET', '/api/sync', undefined, newSessionToken);
   assert.strictEqual(restoredSync.status, 200);
-  assert.strictEqual(restoredSync.body.events.length, 2, 'Must restore all saved events on relogin');
-  assert.strictEqual(restoredSync.body.events[0].id, 'w-ev-1');
-  assert.strictEqual(restoredSync.body.todos.length, 1, 'Must restore all saved todos on relogin');
-  assert.strictEqual(restoredSync.body.todos[0].text, 'Esercizi Elettromagnetismo');
-  assert.strictEqual(restoredSync.body.snippets.length, 1, 'Must restore all saved snippets on relogin');
-  assert.strictEqual(restoredSync.body.snippets[0].label, 'Codice Teams Fisica');
-  console.log('  ✓ 14k: Relogin data restore (wipe local -> relogin -> complete restore from DB) verified.');
+  const wipeKek = await derivePasswordKek(userWipePass, restoredSync.body.e2ee.kdfSalt, restoredSync.body.e2ee.kdfIterations);
+  const wipeDek = await unwrapDek(restoredSync.body.e2ee.wrappedDekPassword, wipeKek);
+  const restoredVault = await decryptVaultPayload<any>(restoredSync.body.e2ee.encryptedVault, wipeDek);
+  assert.strictEqual(restoredVault.events.length, 2, 'Must restore all saved events on relogin');
+  assert.strictEqual(restoredVault.events[0].id, 'w-ev-1');
+  assert.strictEqual(restoredVault.todos.length, 1, 'Must restore all saved todos on relogin');
+  assert.strictEqual(restoredVault.todos[0].text, 'Esercizi Elettromagnetismo');
+  assert.strictEqual(restoredVault.snippets.length, 1, 'Must restore all saved snippets on relogin');
+  assert.strictEqual(restoredVault.snippets[0].label, 'Codice Teams Fisica');
+  console.log('  ✓ 14k: Relogin data restore (wipe local -> relogin -> decrypt E2EE vault) verified.');
 
-  // 14l: Modifica, aggiunta ed eliminazione eventi dal DB (snapshot sync completo)
+  // 14l: Modifica, aggiunta ed eliminazione eventi dal vault E2EE
   const modSync1 = await simulateRequest(
     'POST',
     '/api/sync',
     {
-      events: [
+      encryptedVault: await encryptVaultPayload(
         {
-          id: 'w-ev-1',
-          title: 'Lezione Fisica Generale II (Aggiornata)',
-          course: 'Fisica II',
-          start: '2026-12-01T10:30:00Z',
-          category: 'lezione',
-          source: 'unihub'
-        }
-      ],
-      todos: [],
-      snippets: []
+          events: [
+            {
+              id: 'w-ev-1',
+              title: 'Lezione Fisica Generale II (Aggiornata)',
+              course: 'Fisica II',
+              start: '2026-12-01T10:30:00Z',
+              category: 'lezione',
+              source: 'unihub'
+            }
+          ],
+          todos: [],
+          snippets: []
+        },
+        wipeDek
+      )
     },
     newSessionToken
   );
   assert.strictEqual(modSync1.status, 200);
-  assert.strictEqual(modSync1.body.data.events.length, 1, 'Deleting w-ev-2 and pushing must reduce DB count from 2 to 1');
-  assert.strictEqual(modSync1.body.data.events[0].title, 'Lezione Fisica Generale II (Aggiornata)');
-  assert.strictEqual(modSync1.body.data.events[0].course, 'Fisica II', 'Event course field must persist in DB');
-  assert.strictEqual(modSync1.body.data.todos.length, 0, 'Deleting todos and pushing must clear DB todos');
-  assert.strictEqual(modSync1.body.data.snippets.length, 0, 'Deleting snippets and pushing must clear DB snippets');
+  const modDecrypted1 = await decryptVaultPayload<any>(modSync1.body.data.e2ee.encryptedVault, wipeDek);
+  assert.strictEqual(modDecrypted1.events.length, 1);
+  assert.strictEqual(modDecrypted1.events[0].title, 'Lezione Fisica Generale II (Aggiornata)');
+  assert.strictEqual(modDecrypted1.events[0].course, 'Fisica II', 'Event course field must persist in E2EE vault');
+  assert.strictEqual(modDecrypted1.todos.length, 0);
+  assert.strictEqual(modDecrypted1.snippets.length, 0);
 
   const clearEventsSync = await simulateRequest(
     'POST',
     '/api/sync',
-    { events: [], todos: [], snippets: [] },
+    {
+      encryptedVault: await encryptVaultPayload({ events: [], todos: [], snippets: [] }, wipeDek)
+    },
     newSessionToken
   );
   assert.strictEqual(clearEventsSync.status, 200);
-  assert.strictEqual(clearEventsSync.body.data.events.length, 0, 'Clearing all events and pushing must empty calendar_events in DB');
 
   const verifyAfterClear = await simulateRequest('GET', '/api/sync', undefined, newSessionToken);
   assert.strictEqual(verifyAfterClear.status, 200);
-  assert.strictEqual(verifyAfterClear.body.events.length, 0, 'GET /api/sync must confirm 0 events remain in DB');
-  console.log('  ✓ 14l: Event/todo/snippet modification, course persistence, and deletion sync verified.');
+  const clearedVault = await decryptVaultPayload<any>(verifyAfterClear.body.e2ee.encryptedVault, wipeDek);
+  assert.strictEqual(clearedVault.events.length, 0, 'GET /api/sync decrypted vault must confirm 0 events remain');
+  console.log('  ✓ 14l: E2EE event/todo/snippet modification, course persistence, and deletion sync verified.');
 
-  // 14m: Login unificato (utente con username+password collega Google Calendar -> può accedere anche con Google senza duplicati)
+  // 14m: Login unificato (utente con username+password collega Google -> può accedere anche con Google senza duplicati)
   const linkReg = await simulateRequest('POST', '/api/auth/register', {
     username: 'luca_unificato',
     password: 'PasswordSicura2026!'
@@ -2162,15 +2251,9 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   const lucaUserId = linkReg.body.user.id;
   const lucaToken = linkReg.body.token;
 
-  // Salva un evento su luca_unificato
-  await simulateRequest(
-    'POST',
-    '/api/sync',
-    {
-      events: [{ id: 'ev-luca-1', title: 'Esame Reti', start: '2026-12-10T09:00:00Z', category: 'esame', source: 'unihub' }]
-    },
-    lucaToken
-  );
+  const lucaVault = await initTestE2eeVault(lucaToken, 'PasswordSicura2026!', {
+    events: [{ id: 'ev-luca-1', title: 'Esame Reti', start: '2026-12-10T09:00:00Z', category: 'esame', source: 'unihub' }]
+  });
 
   // Collega account Google come avviene dopo la sincronizzazione Google Calendar
   const linkRes = await simulateRequest(
@@ -2185,7 +2268,7 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   assert.strictEqual(linkRes.status, 200);
   assert.strictEqual(linkRes.body.user.googleLinked, true, 'User must report googleLinked = true after linking');
 
-  // Ora effettua logout e accedi tramite Google con la stessa email/sub -> deve ottenere lo STESSO userId ed evento
+  // Ora effettua logout e accedi tramite Google con la stessa email/sub -> deve ottenere lo STESSO userId ed encryptedVault
   await simulateRequest('POST', '/api/auth/logout', undefined, lucaToken);
   const googleUnifiedLogin = await simulateRequest('POST', '/api/auth/google', {
     mockProfile: { sub: 'google-sub-luca-999', email: 'luca.calendar@gmail.com', name: 'Luca' }
@@ -2198,8 +2281,9 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   );
   const lucaSyncAfterGoogle = await simulateRequest('GET', '/api/sync', undefined, googleUnifiedLogin.body.token);
   assert.strictEqual(lucaSyncAfterGoogle.status, 200);
-  assert.strictEqual(lucaSyncAfterGoogle.body.events.length, 1);
-  assert.strictEqual(lucaSyncAfterGoogle.body.events[0].id, 'ev-luca-1');
+  const lucaDecrypted = await decryptVaultPayload<any>(lucaSyncAfterGoogle.body.e2ee.encryptedVault, lucaVault.dek);
+  assert.strictEqual(lucaDecrypted.events.length, 1);
+  assert.strictEqual(lucaDecrypted.events[0].id, 'ev-luca-1');
 
   // Verifica rimozione tasti manuali/modalità predefinita da AuthModal e presenza cron 5 minuti
   const authModalSource = fs.readFileSync('src/components/UniHubExtension/AuthModal.tsx', 'utf-8');
@@ -2255,7 +2339,7 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
   );
   assert.strictEqual(linkBConflict.status, 409, 'Linking same Google account to a second UniHub user must be rejected with 409');
 
-  // User B prova a inviare authTokens con shared.google@gmail.com via /api/sync -> deve essere bloccato/strippato
+  // User B prova a inviare authTokens in chiaro via /api/sync -> respinto con 400 E2EE_REQUIRED
   const syncBConflict = await simulateRequest(
     'POST',
     '/api/sync',
@@ -2268,9 +2352,7 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
     },
     tokenB
   );
-  assert.strictEqual(syncBConflict.status, 200);
-  assert.strictEqual(syncBConflict.body.data.authTokens.google_connected, 0, 'Sync must strip conflicting Google token from second user');
-  assert.strictEqual(syncBConflict.body.data.authTokens.google_account_email, null);
+  assert.strictEqual(syncBConflict.status, 400, 'Plaintext authTokens sync must be rejected with E2EE_REQUIRED');
 
   // User A scollega Google -> ora User B può collegarlo
   const unlinkA = await simulateRequest('POST', '/api/auth/unlink-google', undefined, tokenA);
@@ -2370,19 +2452,16 @@ console.log('Test 14: Database .sql Schema, Scrypt Auth, and Multi-Client Sync')
     password: 'PasswordGcal123!'
   });
   assert.strictEqual(gpLogin.status, 200);
-  assert.strictEqual(gpLogin.body.authTokens.google_connected, 1, 'Password login must return saved google_connected = 1');
-  assert.strictEqual(gpLogin.body.authTokens.google_access_token, 'ya29.saved_calendar_token_abc', 'Password login must return saved google_access_token');
 
   const gpMe = await simulateRequest('GET', '/api/auth/me', undefined, gpLogin.body.token);
   assert.strictEqual(gpMe.status, 200);
-  assert.strictEqual(gpMe.body.authTokens.google_connected, 1);
-  assert.strictEqual(gpMe.body.authTokens.google_account_email, 'persist.cal@gmail.com');
+  assert.strictEqual(gpMe.body.user.googleLinked, true, 'Linked Google identity must persist on users table');
 
   const sourcesGcalCheck = fs.readFileSync('src/components/UniHubExtension/SourcesModal.tsx', 'utf-8');
-  assert.ok(sourcesGcalCheck.includes('savedTokens?.google_connected'), 'SourcesModal must check DB saved Google connection before asking to reconnect');
+  assert.ok(sourcesGcalCheck.includes('savedTokens?.google_connected'), 'SourcesModal must check decrypted E2EE Google connection before asking to reconnect');
   assert.ok(sourcesGcalCheck.includes('silent: true'), 'SourcesModal/googleCalendar must support silent token check before interactive prompt');
 
-  console.log('  ✓ 14p: Saved Google Calendar token restoration on username+password login verified.');
+  console.log('  ✓ 14p: Saved Google Calendar link verification on username+password login verified.');
 
   // 14q: Reset dati locali e ritorno alla schermata principale di login dopo logout
   const panelLogoutCode = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
@@ -2530,11 +2609,11 @@ console.log('Test 16: Slash date formatting, series edits, expired styling/toggl
     weeklySeries,
     weeklySeries[1],
     {
+      ...weeklySeries[1],
       title: 'Corso DB (Speciale)',
       category: 'lezione',
-      dateYyyyMmDd: '2026-12-08',
-      startTime: '11:00',
-      endTime: '13:00',
+      start: '2026-12-08T11:00:00',
+      end: '2026-12-08T13:00:00',
       location: 'Aula C'
     },
     'single'
@@ -2548,11 +2627,11 @@ console.log('Test 16: Slash date formatting, series edits, expired styling/toggl
     weeklySeries,
     weeklySeries[1],
     {
+      ...weeklySeries[1],
       title: 'Corso DB v2',
       category: 'lezione',
-      dateYyyyMmDd: '2026-12-08',
-      startTime: '14:00',
-      endTime: '16:00',
+      start: '2026-12-08T14:00:00',
+      end: '2026-12-08T16:00:00',
       location: 'Aula B'
     },
     'following'
@@ -2565,11 +2644,11 @@ console.log('Test 16: Slash date formatting, series edits, expired styling/toggl
     weeklySeries,
     weeklySeries[1],
     {
+      ...weeklySeries[1],
       title: 'Corso DB Globale',
       category: 'ricevimento',
-      dateYyyyMmDd: '2026-12-08',
-      startTime: '09:00',
-      endTime: '10:30',
+      start: '2026-12-08T09:00:00',
+      end: '2026-12-08T10:30:00',
       location: 'Lab 2'
     },
     'all'
@@ -2600,7 +2679,9 @@ console.log('Test 16: Slash date formatting, series edits, expired styling/toggl
   const listModeHtml = ReactDOMServer.renderToString(
     React.createElement(UnifiedCalendarView, {
       defaultDisplayMode: 'list',
-      events: [expiredEvt]
+      events: [expiredEvt],
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
     })
   );
   assert.ok(listModeHtml.includes('data-testid="toggle-expired-list-button"'), 'Lista view must include circular expired-events toggle');
@@ -2609,8 +2690,10 @@ console.log('Test 16: Slash date formatting, series edits, expired styling/toggl
   if (!usePrevDay) {
     const gridModeHtml = ReactDOMServer.renderToString(
       React.createElement(UnifiedCalendarView, {
-        defaultDisplayMode: 'timegrid',
-        events: [expiredEvt]
+        defaultDisplayMode: 'calendar',
+        events: [expiredEvt],
+        onAddEvent: () => {},
+        onDeleteEvent: () => {}
       })
     );
     assert.ok(
@@ -2717,7 +2800,7 @@ console.log('Test 16: Slash date formatting, series edits, expired styling/toggl
       settings: DEFAULT_POMODORO_SETTINGS,
       tasks: [{ id: 'pt-1', title: 'Ripasso Reti', completedPomos: 1, targetPomos: 3, completed: false }],
       activeTaskId: 'pt-1',
-      todos: [{ id: 'td-1', text: 'Studiare TCP', completed: false }],
+      todos: [{ id: 'td-1', text: 'Studiare TCP', priority: 'media', completed: false, createdAt: '2026-12-01T09:00:00.000Z' }],
       onSwitchMode: () => {},
       onToggleStartPause: () => {},
       onResetTimer: () => {},
@@ -2787,7 +2870,9 @@ console.log('Test 17: Sticky calendar bar, Pomodoro themes/Italian UI, trash men
   const calStickyHtml = ReactDOMServer.renderToString(
     React.createElement(UnifiedCalendarView, {
       defaultDisplayMode: 'list',
-      events: []
+      events: [],
+      onAddEvent: () => {},
+      onDeleteEvent: () => {}
     })
   );
   assert.ok(calStickyHtml.includes('data-testid="calendar-controls-bar"'), 'Calendar controls bar must exist');
@@ -3018,25 +3103,1189 @@ console.log('Test 17: Sticky calendar bar, Pomodoro themes/Italian UI, trash men
   assert.ok(sourcesHtml.includes('>15m<'), 'SourcesModal must retain compact icon + 15m indicator');
   assert.ok(sourcesHtml.includes('bg-slate-50 border-b border-slate-200') && !sourcesHtml.includes('bg-slate-900 text-white px-3.5'), 'SourcesModal top bar must use UniHub light theme');
 
-  // 17f: SQLite DB persistence of pomodoro_tasks and pomodoro_settings linked to account
+  // 17f: SQLite E2EE DB persistence of pomodoro tasks & settings inside user_e2ee_keys.encrypted_vault
   const schemaSql = fs.readFileSync('server/schema.sql', 'utf-8');
-  assert.ok(schemaSql.includes('pomodoro_tasks') && schemaSql.includes('pomodoro_settings'), 'server/schema.sql must define pomodoro_tasks table and pomodoro_settings column');
+  assert.ok(schemaSql.includes('user_e2ee_keys') && !schemaSql.includes('pomodoro_tasks'), 'server/schema.sql must store pomodoro data in user_e2ee_keys without plaintext pomodoro_tasks table');
+  const { generateDek: genPomoDek, generateSaltBase64: genPomoSalt, generateRecoveryKey: genPomoRec, deriveRecoveryKek: drvPomoRec, wrapDek: wrapPomoDek, encryptVaultPayload: encPomoVault, decryptVaultPayload: decPomoVault } = await import('../src/utils/e2eeCrypto');
   const pomoDb = new DatabaseManager(':memory:');
   pomoDb.createUser({ id: 'u-pomo-1', username: 'pomo_tester', password_hash: 'h1' });
-  const savedPomoSync = pomoDb.syncUserData('u-pomo-1', {
-    pomodoroSettings: { ...DEFAULT_POMODORO_SETTINGS, themeColor: 'viola', pomodoroMinutes: 30 },
-    pomodoroTasks: [
-      { id: 'pt-db-1', title: 'Ripasso OS', linkedTodoId: 'td-9', completedPomos: 2, targetPomos: 4, completed: false }
-    ]
+  const pSalt = genPomoSalt();
+  const pDek = await genPomoDek();
+  const pRecKek = await drvPomoRec(genPomoRec(), pSalt, 10000);
+  pomoDb.upsertE2eeKeys('u-pomo-1', {
+    kdf_salt: pSalt,
+    kdf_iterations: 10000,
+    wrapped_dek_recovery: await wrapPomoDek(pDek, pRecKek)
   });
-  assert.strictEqual(savedPomoSync.pomodoroTasks.length, 1);
-  assert.strictEqual(savedPomoSync.pomodoroTasks[0].title, 'Ripasso OS');
-  assert.strictEqual(savedPomoSync.pomodoroTasks[0].completedPomos, 2);
-  assert.strictEqual(savedPomoSync.pomodoroTasks[0].targetPomos, 4);
-  assert.strictEqual(savedPomoSync.pomodoroSettings?.themeColor, 'viola');
-  assert.strictEqual(savedPomoSync.pomodoroSettings?.pomodoroMinutes, 30);
+  const savedPomoSync = pomoDb.syncUserData('u-pomo-1', {
+    encryptedVault: await encPomoVault({
+      pomodoroSettings: { ...DEFAULT_POMODORO_SETTINGS, themeColor: 'viola', pomodoroMinutes: 30 },
+      pomodoroTasks: [
+        { id: 'pt-db-1', title: 'Ripasso OS', linkedTodoId: 'td-9', completedPomos: 2, targetPomos: 4, completed: false }
+      ]
+    }, pDek)
+  });
+  const decPomo = await decPomoVault<any>(savedPomoSync.e2ee.encryptedVault!, pDek);
+  assert.strictEqual(decPomo.pomodoroTasks.length, 1);
+  assert.strictEqual(decPomo.pomodoroTasks[0].title, 'Ripasso OS');
+  assert.strictEqual(decPomo.pomodoroTasks[0].completedPomos, 2);
+  assert.strictEqual(decPomo.pomodoroTasks[0].targetPomos, 4);
+  assert.strictEqual(decPomo.pomodoroSettings?.themeColor, 'viola');
+  assert.strictEqual(decPomo.pomodoroSettings?.pomodoroMinutes, 30);
 
-  console.log('  ✓ Test 17 passed: All new Pomodoro, Calendar sticky bar, SourcesModal & DB persistence assertions verified.');
+  // 17g: Floating popup launch mode persistence across popup close & reopen
+  const extAppSource = fs.readFileSync('src/ExtensionApp.tsx', 'utf-8');
+  const bgSource = fs.readFileSync('public/background.js', 'utf-8');
+  assert.ok(
+    !extAppSource.includes('POPUP_CLOSED_REOPEN_SIDEBAR'),
+    'Closing floating popup must NOT reset launch mode back to sidebar'
+  );
+  assert.ok(
+    extAppSource.includes("setStorageItem('unihub_launch_mode', 'popup')") &&
+      extAppSource.includes('extAPI.sidebarAction.close()') &&
+      extAppSource.includes('Promise.allSettled'),
+    'Switching to popup must persist unihub_launch_mode=popup and close sidebar synchronously inside user gesture'
+  );
+  assert.ok(
+    bgSource.includes('syncLaunchModeFromStorage()') &&
+      bgSource.includes('lastFocusedWindow: true') &&
+      !bgSource.includes('POPUP_CLOSED_REOPEN_SIDEBAR'),
+    'background.js must restore persisted launch mode and dismiss sidePanel using lastFocusedWindow'
+  );
+
+  console.log('  ✓ Test 17 passed: All new Pomodoro, Calendar sticky bar, SourcesModal, DB persistence & popup persistence assertions verified.');
+}
+
+// ==========================================
+// TEST 18: Recurrence Editing (Frequency, Custom Days, Fino a..), Series Upgrade, Following Regeneration & Series Delete
+// ==========================================
+console.log('Test 18: Recurrence inference, edit recurrence across scopes, and series deletion');
+{
+  const {
+    generateRecurringEvents,
+    inferRecurrenceFromSeries,
+    applySeriesEventEdit,
+    applySeriesEventDelete
+  } = await import('../src/utils/recurrenceUtils');
+
+  // 18a: inferRecurrenceFromSeries for weekly, daily, monthly, custom & single event
+  const singleEvt = {
+    id: 'single-1',
+    title: 'Ricevimento unico',
+    category: 'ricevimento' as const,
+    start: '2026-12-02T10:00:00.000Z',
+    end: '2026-12-02T11:00:00.000Z',
+    source: 'unihub' as const
+  };
+  assert.deepStrictEqual(inferRecurrenceFromSeries([singleEvt], singleEvt), {
+    frequency: 'once',
+    weekdays: [],
+    untilDate: undefined,
+    isSeries: false
+  });
+
+  const weekly = generateRecurringEvents({
+    title: 'Analisi',
+    category: 'lezione',
+    startDate: '2026-12-01',
+    startTime: '09:00',
+    endTime: '11:00',
+    recurrence: { frequency: 'weekly', untilDate: '2026-12-22' }
+  });
+  const inferredWeekly = inferRecurrenceFromSeries(weekly, weekly[1]);
+  assert.strictEqual(inferredWeekly.isSeries, true);
+  assert.strictEqual(inferredWeekly.frequency, 'weekly');
+  assert.strictEqual(inferredWeekly.untilDate, '2026-12-22');
+
+  const customSeries = generateRecurringEvents({
+    title: 'Lab',
+    category: 'lezione',
+    startDate: '2026-11-30',
+    startTime: '15:00',
+    endTime: '17:00',
+    recurrence: { frequency: 'custom', weekdays: [1, 3], untilDate: '2026-12-09' }
+  });
+  const inferredCustom = inferRecurrenceFromSeries(customSeries, customSeries[0]);
+  assert.strictEqual(inferredCustom.isSeries, true);
+  assert.strictEqual(inferredCustom.frequency, 'custom');
+  assert.deepStrictEqual([...inferredCustom.weekdays].sort(), [1, 3]);
+  assert.strictEqual(inferredCustom.untilDate, '2026-12-09');
+
+  // 18b: Upgrade single non-recurring event into recurring series
+  const upgraded = applySeriesEventEdit(
+    [singleEvt],
+    singleEvt,
+    singleEvt,
+    'single',
+    { frequency: 'daily', untilDate: '2026-12-04' }
+  );
+  assert.strictEqual(upgraded.length, 3, 'Upgrading single event to daily Dec 2..Dec 4 must yield 3 events');
+  assert.ok(upgraded[0].recurrenceGroupId && upgraded[0].recurrenceGroupId === upgraded[2].recurrenceGroupId);
+
+  // 18c: Change recurrence on 'following' (keep Dec 1 intact, turn Dec 8..end into daily Dec 8..10)
+  const followingRegen = applySeriesEventEdit(
+    weekly,
+    weekly[1],
+    {
+      ...weekly[1],
+      title: 'Analisi Intensiva'
+    },
+    'following',
+    { frequency: 'daily', untilDate: '2026-12-10' }
+  );
+  assert.strictEqual(followingRegen[0].title, 'Analisi', 'Past Dec 1 occurrence must remain unchanged');
+  assert.strictEqual(followingRegen.length, 4, 'Past Dec 1 + 3 regenerated daily Dec 8..10 = 4 events');
+  assert.strictEqual(followingRegen.filter(e => e.title === 'Analisi Intensiva').length, 3);
+  assert.notStrictEqual(
+    followingRegen[1].recurrenceGroupId,
+    followingRegen[0].recurrenceGroupId,
+    'Split future series gets its own recurrenceGroupId'
+  );
+
+  // 18d: Change recurrence on 'all' (extend until Dec 29 weekly)
+  const allExtended = applySeriesEventEdit(
+    weekly,
+    weekly[1],
+    weekly[1],
+    'all',
+    { frequency: 'weekly', untilDate: '2026-12-29' }
+  );
+  assert.strictEqual(allExtended.length, 5, 'Extending weekly Dec 1..Dec 29 across all occurrences must produce 5 events');
+
+  // 18e: Series deletion across 'single', 'following', and 'all'
+  const delSingle = applySeriesEventDelete(weekly, weekly[1], 'single');
+  assert.strictEqual(delSingle.length, 3, 'Delete single must remove 1 of 4 events');
+  assert.ok(!delSingle.some(e => e.id === weekly[1].id));
+
+  const delFollowing = applySeriesEventDelete(weekly, weekly[1], 'following');
+  assert.strictEqual(delFollowing.length, 1, 'Delete following on index 1 of 4 must keep only index 0');
+  assert.strictEqual(delFollowing[0].id, weekly[0].id);
+
+  const delAll = applySeriesEventDelete(weekly, weekly[1], 'all');
+  assert.strictEqual(delAll.length, 0, 'Delete all must remove every occurrence in the series');
+
+  // 18f: Mid-string gg/mm/aa editing without segment shifting + UI checks for slash date & hover-only blue options
+  const { autoFormatItalianDateSlashInput } = await import('../src/utils/timeUtils');
+  assert.strictEqual(
+    autoFormatItalianDateSlashInput('2/12/26', '24/12/26'),
+    '2/12/26',
+    'Deleting digit from gg must preserve mm/aa without shifting segments'
+  );
+  assert.strictEqual(
+    autoFormatItalianDateSlashInput('/12/26', '2/12/26'),
+    '/12/26',
+    'Clearing gg must preserve /12/26 segments without shifting'
+  );
+  assert.strictEqual(
+    autoFormatItalianDateSlashInput('15/12/26', '1/12/26'),
+    '15/12/26',
+    'Typing second digit into gg must fill gg without shifting mm/aa'
+  );
+  assert.strictEqual(
+    autoFormatItalianDateSlashInput('24/2/26', '24/12/26'),
+    '24/2/26',
+    'Deleting digit from mm must preserve gg and aa segments'
+  );
+
+  const calSrc = fs.readFileSync('src/components/UniHubExtension/UnifiedCalendarView.tsx', 'utf-8');
+  assert.ok(
+    calSrc.includes('data-testid="toggle-advanced-edit-event-mode"') &&
+      calSrc.includes('testId="edit-event-recurrence-section"'),
+    'Modifica Evento must provide recurrence controls and Modalità avanzata toggle'
+  );
+  assert.ok(
+    calSrc.includes('Solo questo') &&
+      calSrc.includes('Tutti gli eventi futuri') &&
+      calSrc.includes('Tutti gli eventi della ripetizione'),
+    'Series confirmation modal must ask between Solo questo, Tutti gli eventi futuri, and Tutti gli eventi della ripetizione'
+  );
+  assert.ok(
+    calSrc.includes('requestDeleteEvent('),
+    'Event deletion must route through requestDeleteEvent to prompt when recurring'
+  );
+  assert.ok(
+    calSrc.includes('formatItalianSlashDate(evt.start)') && !calSrc.includes('formatIsoToItalianDate(evt.start)'),
+    'Modifica Evento must prefill date in gg/mm/aa slash format'
+  );
+  assert.ok(
+    calSrc.includes('data-testid="series-edit-all-btn"') &&
+      calSrc.includes('bg-slate-100 hover:bg-blue-600 text-slate-800 hover:text-white'),
+    'Series confirmation option buttons must only turn blue on hover'
+  );
+
+  console.log('  ✓ Test 18 passed: Recurrence editing, gg/mm/aa non-shifting editing, hover-only modal buttons & series deletion verified.');
+}
+
+// Test 19: Full 7-Category Database Sync & Login Re-import Round-Trip
+console.log('Test 19: Full 7-Category Database Sync & Login Re-import Round-Trip');
+{
+  const http = (await import('node:http')).default;
+  const { DatabaseManager } = await import('../server/db');
+  const { createApp } = await import('../server/index');
+
+  const syncDb = new DatabaseManager(':memory:');
+  const { app } = createApp({ db: syncDb });
+
+  async function apiReq(method: string, path: string, body?: any, token?: string): Promise<{ status: number; body: any }> {
+    return new Promise((resolve) => {
+      const server = http.createServer(app);
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as { port: number };
+        const reqPayload = body ? JSON.stringify(body) : undefined;
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (reqPayload) headers['Content-Length'] = Buffer.byteLength(reqPayload).toString();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        const req = http.request({ hostname: '127.0.0.1', port: addr.port, path, method, headers }, (res: any) => {
+          let data = '';
+          res.on('data', (chunk: any) => { data += chunk; });
+          res.on('end', () => {
+            server.close();
+            try {
+              resolve({ status: res.statusCode, body: JSON.parse(data) });
+            } catch {
+              resolve({ status: res.statusCode, body: data });
+            }
+          });
+        });
+        if (reqPayload) req.write(reqPayload);
+        req.end();
+      });
+    });
+  }
+
+  // 19a: Register user, push all 7 categories via POST /api/sync
+  const regRes = await apiReq('POST', '/api/auth/register', {
+    username: 'sync_roundtrip_user',
+    password: 'StrongPassword2026!'
+  });
+  assert.strictEqual(regRes.status, 201, 'Register should succeed');
+  const firstToken = regRes.body.token;
+  assert.ok(firstToken, 'Register must return session token');
+
+  const sampleSyncPayload = {
+    preferences: {
+      layout_mode: 'floating',
+      gemini_api_key: 'AIzaSyTestRoundTripGeminiKey99'
+    },
+    pomodoroSettings: {
+      pomodoroMinutes: 30,
+      shortBreakMinutes: 7,
+      longBreakMinutes: 20,
+      autoStartBreaks: true,
+      autoStartPomodoros: false,
+      longBreakInterval: 3,
+      autoCheckTasks: true,
+      autoCompleteLinkedTodo: true,
+      pomodoroColor: '#0284c7',
+      shortBreakColor: '#15803d',
+      longBreakColor: '#7c3aed'
+    },
+    pomodoroTasks: [
+      {
+        id: 'pomo-rt-1',
+        title: 'Ripasso Reti',
+        targetPomos: 4,
+        completedPomos: 2,
+        completed: false,
+        linkedTodoId: 'todo-rt-1'
+      }
+    ],
+    events: [
+      {
+        id: 'evt-rt-1',
+        title: 'Lezione Sistemi Operativi',
+        course: 'Sistemi Operativi',
+        start: '2026-12-05T09:00:00.000Z',
+        end: '2026-12-05T11:00:00.000Z',
+        category: 'lezione',
+        source: 'unihub',
+        location: 'Aula C2',
+        recurrenceGroupId: 'grp-rt-1'
+      }
+    ],
+    todos: [
+      {
+        id: 'todo-rt-1',
+        text: 'Consegnare progetto Reti',
+        course: 'Reti',
+        dueDate: '2026-12-10T18:00:00.000Z',
+        priority: 'alta',
+        completed: false,
+        createdAt: '2026-12-01T10:00:00.000Z'
+      }
+    ],
+    snippets: [
+      {
+        id: 'snip-rt-1',
+        label: 'Matricola UniPi',
+        text: '612345',
+        category: 'Matricola',
+        createdAt: '2026-12-01T10:00:00.000Z'
+      }
+    ],
+    authTokens: {
+      google_connected: 1,
+      google_account_email: 'studente@gmail.com',
+      google_access_token: 'ya29.test_access_token',
+      teams_connected: 1,
+      unipi_agenda_connected: 1,
+      ics_feeds_json: JSON.stringify([
+        {
+          id: 'feed-demo-teams',
+          name: 'Canale Teams Ingegneria',
+          url: '/api/mock/teams.ics',
+          eventCount: 5,
+          lastUpdated: '2026-12-03T12:00:00.000Z'
+        }
+      ])
+    }
+  };
+
+  const {
+    generateRecoveryKey: genRec19,
+    generateSaltBase64: genSalt19,
+    generateDek: genDek19,
+    derivePasswordKek: drvPwd19,
+    deriveRecoveryKek: drvRec19,
+    deriveRecoveryAuthProof: drvProof19,
+    wrapDek: wrapDek19,
+    unwrapDek: unwrapDek19,
+    encryptVaultPayload: encVault19,
+    decryptVaultPayload: decVault19
+  } = await import('../src/utils/e2eeCrypto');
+
+  const rtSalt = genSalt19();
+  const rtIter = 10000;
+  const rtDek = await genDek19();
+  const rtRecKey = genRec19();
+  const rtPwdKek = await drvPwd19('StrongPassword2026!', rtSalt, rtIter);
+  const rtRecKek = await drvRec19(rtRecKey, rtSalt, rtIter);
+
+  const encryptedVault19 = await encVault19(sampleSyncPayload, rtDek);
+  const setup19Res = await apiReq('POST', '/api/e2ee/setup', {
+    kdfSalt: rtSalt,
+    kdfIterations: rtIter,
+    wrappedDekPassword: await wrapDek19(rtDek, rtPwdKek),
+    wrappedDekRecovery: await wrapDek19(rtDek, rtRecKek),
+    recoveryAuthProof: await drvProof19(rtRecKey, rtSalt),
+    encryptedVault: encryptedVault19
+  }, firstToken);
+  assert.strictEqual(setup19Res.status, 200);
+
+  const pushRes = await apiReq('POST', '/api/sync', {
+    preferences: { layout_mode: 'floating' },
+    encryptedVault: encryptedVault19
+  }, firstToken);
+  assert.strictEqual(pushRes.status, 200, 'POST /api/sync must succeed with encryptedVault');
+  assert.strictEqual(pushRes.body.success, true);
+
+  // 19b: Re-login as same user on fresh session & re-import/decrypt all 7 categories via GET /api/sync
+  const loginRes = await apiReq('POST', '/api/auth/login', {
+    username: 'sync_roundtrip_user',
+    password: 'StrongPassword2026!'
+  });
+  assert.strictEqual(loginRes.status, 200, 'Login must succeed');
+  const freshToken = loginRes.body.token;
+  assert.ok(freshToken, 'Login must return fresh session token');
+
+  const pullRes = await apiReq('GET', '/api/sync', undefined, freshToken);
+  assert.strictEqual(pullRes.status, 200, 'GET /api/sync must succeed');
+  assert.strictEqual(pullRes.body.preferences.layout_mode, 'floating', 'UI layout_mode must round-trip');
+  const pullKek = await drvPwd19('StrongPassword2026!', pullRes.body.e2ee.kdfSalt, pullRes.body.e2ee.kdfIterations);
+  const pullDek = await unwrapDek19(pullRes.body.e2ee.wrappedDekPassword, pullKek);
+  const restored = await decVault19<any>(pullRes.body.e2ee.encryptedVault, pullDek);
+
+  // Verify all 7 categories are restored accurately after client-side E2EE decryption
+  assert.strictEqual(restored.preferences.gemini_api_key, 'AIzaSyTestRoundTripGeminiKey99', '1. Gemini API key must round-trip');
+  assert.strictEqual(Boolean(restored.authTokens.google_connected), true, '2. Google Calendar connection flag must round-trip');
+  assert.strictEqual(restored.authTokens.google_account_email, 'studente@gmail.com', '2. Google account email must round-trip');
+  assert.strictEqual(restored.authTokens.google_access_token, 'ya29.test_access_token', '2. Google access token must round-trip');
+  assert.strictEqual(Boolean(restored.authTokens.unipi_agenda_connected), true, '3. UniPi agenda connection must round-trip');
+  const restoredFeeds = JSON.parse(restored.authTokens.ics_feeds_json || '[]');
+  assert.strictEqual(restoredFeeds.length, 1, '3. Teams iCal feeds must round-trip');
+  assert.strictEqual(restoredFeeds[0].id, 'feed-demo-teams');
+  assert.strictEqual(restored.pomodoroSettings.pomodoroMinutes, 30, '4. Pomodoro settings must round-trip');
+  assert.strictEqual(restored.pomodoroSettings.pomodoroColor, '#0284c7');
+  assert.strictEqual(restored.pomodoroSettings.autoCompleteLinkedTodo, true);
+  assert.strictEqual(restored.pomodoroTasks.length, 1, '4. Pomodoro tasks must round-trip');
+  assert.strictEqual(restored.pomodoroTasks[0].linkedTodoId, 'todo-rt-1');
+  assert.strictEqual(restored.pomodoroTasks[0].completedPomos, 2);
+  assert.strictEqual(restored.pomodoroTasks[0].targetPomos, 4);
+  assert.strictEqual(restored.events.length, 1, '5. Calendar events must round-trip');
+  assert.strictEqual(restored.events[0].recurrenceGroupId, 'grp-rt-1');
+  assert.strictEqual(restored.todos.length, 1, '6. Todo items must round-trip');
+  assert.strictEqual(restored.todos[0].text, 'Consegnare progetto Reti');
+  assert.strictEqual(restored.snippets.length, 1, '7. Clipboard snippets must round-trip');
+  assert.strictEqual(restored.snippets[0].label, 'Matricola UniPi');
+
+  // 19c: Source hygiene checks for extension API paths and login restore coverage
+  const extensionFiles = [
+    'src/ExtensionApp.tsx',
+    'src/components/UniHubExtension/SourcesModal.tsx',
+    'src/components/UniHubExtension/UniHubExtensionPanel.tsx',
+    'src/components/UniHubExtension/AuthModal.tsx'
+  ];
+  for (const relPath of extensionFiles) {
+    const content = fs.readFileSync(relPath, 'utf-8');
+    assert.ok(!content.includes("fetch('/api/") && !content.includes('fetch("/api/'), `${relPath} must not contain hardcoded relative fetch('/api/...') calls that fail in extension bundles`);
+  }
+
+  const cloudSyncSrc = fs.readFileSync('src/utils/useCloudSync.ts', 'utf-8');
+  assert.ok(cloudSyncSrc.includes('pagehide'), 'useCloudSync must flush pending sync on pagehide');
+  const authModalSrc = fs.readFileSync('src/components/UniHubExtension/AuthModal.tsx', 'utf-8');
+  assert.ok(
+    authModalSrc.includes('hasRemoteData') &&
+      authModalSrc.includes('gemini_api_key') &&
+      authModalSrc.includes('pomodoroTasks') &&
+      authModalSrc.includes('ics_feeds'),
+    'AuthModal must evaluate all 7 data categories on login restore'
+  );
+
+  console.log('  ✓ Test 19 passed: All 7 data categories persist to SQLite and re-import cleanly on login.');
+}
+
+// Test 20: AI Scan Automatic Recurrence & Event Type Recognition
+console.log('Test 20: AI Scan Automatic Recurrence & Event Type Recognition');
+{
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const { AiScanReviewModal } = await import('../src/components/UniHubExtension/AiScanReviewModal');
+  const { expandAiDetectedEvent } = await import('../src/utils/recurrenceUtils');
+  const {
+    classifyEventCategoryFromText,
+    normalizeEventCategory,
+    inferRecurrenceFromText,
+    parseWithHeuristics
+  } = await import('../server/geminiScanner');
+
+  // 20a: Event type / category recognition
+  assert.strictEqual(classifyEventCategoryFromText('Lezione straordinaria di Reti Logiche in Aula C2'), 'lezione');
+  assert.strictEqual(classifyEventCategoryFromText('Esercitazione di laboratorio di Algoritmi'), 'lezione');
+  assert.strictEqual(classifyEventCategoryFromText('Ricevimento studenti del docente ogni giovedì'), 'ricevimento');
+  assert.strictEqual(classifyEventCategoryFromText('Scadenza pagamento tasse ISEE in segreteria'), 'scadenza_admin');
+  assert.strictEqual(classifyEventCategoryFromText('Iscrizione al piano di studi entro il 15/12/2026'), 'scadenza_admin');
+  assert.strictEqual(classifyEventCategoryFromText('Prova in itinere Basi di Dati'), 'prova_itinere');
+  assert.strictEqual(classifyEventCategoryFromText("Appello d'esame scritto sessione invernale"), 'esame');
+  assert.strictEqual(classifyEventCategoryFromText('Avviso: lezione sospesa domani per assemblea'), 'altro');
+  assert.strictEqual(normalizeEventCategory('admin', 'Scadenza domanda di laurea'), 'scadenza_admin');
+  assert.strictEqual(normalizeEventCategory('altro', 'Ricevimento settimanale docente'), 'ricevimento');
+
+  // 20b: Recurrence recognition across daily, weekly, custom weekdays, monthly + until clause
+  const dailyRec = inferRecurrenceFromText('Tutorato aperto ogni giorno dalle 16:00 alle 18:00');
+  assert.strictEqual(dailyRec?.frequency, 'daily');
+
+  const weeklyRec = inferRecurrenceFromText(
+    'Ricevimento docente ogni giovedì dalle 14:00 alle 16:00 fino al 24/12/2026',
+    new Date(2026, 11, 3)
+  );
+  assert.strictEqual(weeklyRec?.frequency, 'weekly');
+  assert.deepStrictEqual(weeklyRec?.weekdays, [4]);
+  assert.strictEqual(weeklyRec?.untilDate, '2026-12-24');
+
+  const customRec = inferRecurrenceFromText('Lezioni di Basi di Dati ogni lunedì e mercoledì alle 09:00');
+  assert.strictEqual(customRec?.frequency, 'custom');
+  assert.deepStrictEqual(customRec?.weekdays, [1, 3]);
+
+  const monthlyRec = inferRecurrenceFromText('Incontro periodico di dipartimento ogni mese');
+  assert.strictEqual(monthlyRec?.frequency, 'monthly');
+
+  // 20c: Heuristic scan extracts category + recurrence + next matching weekday start (not untilDate)
+  const scanRefNow = new Date(2026, 11, 3, 10, 0, 0); // Thursday Dec 3, 2026
+  const ricScan = parseWithHeuristics(
+    'Ricevimento studenti Basi di Dati ogni giovedì dalle 14:00 alle 16:00 fino al 24/12/2026',
+    'Moodle Basi di Dati',
+    scanRefNow
+  );
+  assert.strictEqual(ricScan.detectedEvents.length, 1);
+  const ricEvt = ricScan.detectedEvents[0];
+  assert.strictEqual(ricEvt.category, 'ricevimento');
+  assert.strictEqual(ricEvt.recurrence?.frequency, 'weekly');
+  assert.strictEqual(ricEvt.recurrence?.untilDate, '2026-12-24');
+  assert.ok(ricEvt.start, 'Recurring weekday event must compute an initial start date');
+  assert.strictEqual(new Date(ricEvt.start!).getUTCDay(), 4, 'Initial start date must land on Thursday, not untilDate');
+
+  // 20d: Confirm expansion generates linked recurring series sharing recurrenceGroupId
+  const expanded = expandAiDetectedEvent(
+    {
+      title: 'Lezione Reti',
+      course: 'Reti Logiche',
+      start: new Date(2026, 11, 7, 9, 0, 0).toISOString(), // Monday Dec 7
+      end: new Date(2026, 11, 7, 11, 0, 0).toISOString(),
+      category: 'lezione',
+      recurrence: {
+        frequency: 'custom',
+        weekdays: [1, 3],
+        untilDate: '2026-12-16'
+      }
+    },
+    false
+  );
+  assert.strictEqual(expanded.length, 4, 'Lun/Mer Dec 7..Dec 16 must expand to 4 occurrences (Dec 7, 9, 14, 16)');
+  assert.ok(expanded[0].recurrenceGroupId, 'Expanded AI events must share recurrenceGroupId');
+  assert.ok(expanded.every(e => e.recurrenceGroupId === expanded[0].recurrenceGroupId && e.source === 'ai_scan'));
+
+  // 20e: AiScanReviewModal renders recognized category & recurrence chip while keeping Dettagli collapsed
+  const reviewHtml = ReactDOMServer.renderToString(
+    React.createElement(AiScanReviewModal, {
+      events: [
+        {
+          title: 'Ricevimento Basi di Dati',
+          start: new Date(2026, 11, 7, 14, 0, 0).toISOString(),
+          end: new Date(2026, 11, 7, 16, 0, 0).toISOString(),
+          category: 'ricevimento',
+          recurrence: { frequency: 'custom', weekdays: [1, 3], untilDate: '2026-12-23' }
+        }
+      ],
+      summary: '1 evento trovato',
+      engineUsed: 'gemini',
+      onConfirmEvents: () => {},
+      onClose: () => {},
+      isGoogleConnected: false,
+      referenceDate: scanRefNow
+    })
+  ).replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(reviewHtml.includes('Ricevimento'), 'AiScanReviewModal must show recognized category label');
+  assert.ok(reviewHtml.includes('ai-recurrence-badge-0') && reviewHtml.includes('Lun, Mer'), 'AiScanReviewModal must render detected recurrence pill');
+  assert.ok(!reviewHtml.includes('Fino a..'), 'AiScanReviewModal recurrence editor must stay inside collapsed Dettagli by default');
+
+  console.log('  ✓ Test 20 passed: AI Scan recurrence & event category detection verified.');
+}
+
+// Test 21: Zero-Knowledge E2EE Vault, Recovery Key & Passkey (WebAuthn ES256 + PRF)
+console.log('Test 21: Zero-Knowledge E2EE Vault, Recovery Key & Passkey (WebAuthn ES256 + PRF)');
+{
+  const http = (await import('node:http')).default;
+  const crypto = (await import('node:crypto')).default;
+  const ReactDOMServer = (await import('react-dom/server')).default;
+  const { DatabaseManager } = await import('../server/db');
+  const { createApp } = await import('../server/index');
+  const { AuthModal } = await import('../src/components/UniHubExtension/AuthModal');
+  const {
+    generateRecoveryKey,
+    generateSaltBase64,
+    generateDek,
+    derivePasswordKek,
+    deriveRecoveryKek,
+    deriveRecoveryAuthProof,
+    derivePrfKek,
+    wrapDek,
+    unwrapDek,
+    encryptVaultPayload,
+    decryptVaultPayload
+  } = await import('../src/utils/e2eeCrypto');
+
+  const e2eeDb = new DatabaseManager(':memory:');
+  const { app } = createApp({ db: e2eeDb });
+
+  async function e2eeReq(method: string, path: string, body?: any, token?: string): Promise<{ status: number; body: any }> {
+    return new Promise((resolve) => {
+      const server = http.createServer(app);
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as { port: number };
+        const reqPayload = body ? JSON.stringify(body) : undefined;
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (reqPayload) headers['Content-Length'] = Buffer.byteLength(reqPayload).toString();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        const req = http.request({ hostname: '127.0.0.1', port: addr.port, path, method, headers }, (res: any) => {
+          let data = '';
+          res.on('data', (chunk: any) => { data += chunk; });
+          res.on('end', () => {
+            server.close();
+            try {
+              resolve({ status: res.statusCode, body: JSON.parse(data) });
+            } catch {
+              resolve({ status: res.statusCode, body: data });
+            }
+          });
+        });
+        if (reqPayload) req.write(reqPayload);
+        req.end();
+      });
+    });
+  }
+
+  // 21a: Register user and setup E2EE with Password + Recovery Key (using fast iteration count for test speed)
+  const regRes = await e2eeReq('POST', '/api/auth/register', {
+    username: 'e2ee_student',
+    password: 'OldSecretPassword1!'
+  });
+  assert.strictEqual(regRes.status, 201);
+  const userId = regRes.body.user.id;
+  const sessionToken = regRes.body.token;
+
+  const saltB64 = generateSaltBase64();
+  const testIterations = 10000;
+  const dek = await generateDek();
+  const recoveryKey = generateRecoveryKey();
+  assert.match(recoveryKey, /^[A-Z2-9]{4}(-[A-Z2-9]{4}){5}$/, 'Recovery key must be 24-char XXXX-XXXX-... format');
+
+  const pwdKek = await derivePasswordKek('OldSecretPassword1!', saltB64, testIterations);
+  const recKek = await deriveRecoveryKek(recoveryKey, saltB64, testIterations);
+  const wrappedDekPassword = await wrapDek(dek, pwdKek);
+  const wrappedDekRecovery = await wrapDek(dek, recKek);
+  const recoveryAuthProof = await deriveRecoveryAuthProof(recoveryKey, saltB64);
+
+  const secretPayload = {
+    events: [{ id: 'ev-secret-1', title: 'Esame Segreto Analisi', category: 'esame', source: 'unihub' }],
+    todos: [{ id: 'td-secret-1', text: 'Consegnare Tesi', priority: 'alta', completed: false, createdAt: '2026-12-03T10:00:00Z' }],
+    snippets: [{ id: 'sn-secret-1', label: 'Codice Segreto', text: '99887766', category: 'Matricola', createdAt: '2026-12-03T10:00:00Z' }],
+    pomodoroTasks: [],
+    pomodoroSettings: null,
+    gemini_api_key: 'AIzaSySecretZeroKnowledgeKey',
+    authTokens: { google_access_token: 'ya29.secret_oauth', ics_feeds: [{ id: 'f1', name: 'Teams', url: 'https://teams.microsoft.com/secret.ics' }] }
+  };
+
+  const encryptedVault = await encryptVaultPayload(secretPayload, dek);
+  assert.ok(!encryptedVault.includes('Esame Segreto Analisi') && !encryptedVault.includes('AIzaSySecretZeroKnowledgeKey'), 'Encrypted vault must not contain plaintext');
+
+  const setupRes = await e2eeReq('POST', '/api/e2ee/setup', {
+    kdfSalt: saltB64,
+    kdfIterations: testIterations,
+    wrappedDekPassword,
+    wrappedDekRecovery,
+    recoveryAuthProof,
+    encryptedVault
+  }, sessionToken);
+  assert.strictEqual(setupRes.status, 200);
+  assert.strictEqual(setupRes.body.e2ee.enabled, true);
+
+  // 21b: Verify ZERO legacy plaintext tables exist in SQLite database
+  const legacyTables = e2eeDb.db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('calendar_events','todo_items','clipboard_snippets','pomodoro_tasks','user_auth_tokens')")
+    .all() as Array<{ name: string }>;
+  assert.strictEqual(legacyTables.length, 0, 'No plaintext user tables must exist in SQLite schema');
+
+  // Wrong password must fail to unwrap DEK
+  const wrongKek = await derivePasswordKek('WrongPassword999!', saltB64, testIterations);
+  await assert.rejects(() => unwrapDek(wrappedDekPassword, wrongKek), 'Wrong password must fail AES-GCM unwrap');
+
+  // 21c: Password reset via Recovery Key (zero data loss, server never learns Recovery Key or DEK)
+  const bundleRes = await e2eeReq('GET', '/api/e2ee/recovery-bundle?username=e2ee_student');
+  assert.strictEqual(bundleRes.status, 200);
+  const recKek2 = await deriveRecoveryKek(recoveryKey, bundleRes.body.kdfSalt, bundleRes.body.kdfIterations);
+  const unwrappedViaRecovery = await unwrapDek(bundleRes.body.wrappedDekRecovery, recKek2);
+  const newPwdKek = await derivePasswordKek('BrandNewPassword2!', bundleRes.body.kdfSalt, bundleRes.body.kdfIterations);
+  const newWrappedDekPassword = await wrapDek(unwrappedViaRecovery, newPwdKek);
+  const proof2 = await deriveRecoveryAuthProof(recoveryKey, bundleRes.body.kdfSalt);
+
+  const recRes = await e2eeReq('POST', '/api/e2ee/recover-with-key', {
+    username: 'e2ee_student',
+    recoveryAuthProof: proof2,
+    newPassword: 'BrandNewPassword2!',
+    newWrappedDekPassword
+  });
+  assert.strictEqual(recRes.status, 200, 'Recovery with valid Recovery Key must succeed');
+
+  const oldLoginFail = await e2eeReq('POST', '/api/auth/login', { username: 'e2ee_student', password: 'OldSecretPassword1!' });
+  assert.strictEqual(oldLoginFail.status, 401, 'Old password must no longer work after recovery');
+
+  const newLoginRes = await e2eeReq('POST', '/api/auth/login', { username: 'e2ee_student', password: 'BrandNewPassword2!' });
+  assert.strictEqual(newLoginRes.status, 200);
+  const newPwdKekVerify = await derivePasswordKek('BrandNewPassword2!', newLoginRes.body.e2ee.kdfSalt, newLoginRes.body.e2ee.kdfIterations);
+  const unlockedDekAfterRecovery = await unwrapDek(newLoginRes.body.e2ee.wrappedDekPassword, newPwdKekVerify);
+  const decryptedAfterRecovery = await decryptVaultPayload<any>(newLoginRes.body.e2ee.encryptedVault, unlockedDekAfterRecovery);
+  assert.strictEqual(decryptedAfterRecovery.events[0].title, 'Esame Segreto Analisi');
+  assert.strictEqual(decryptedAfterRecovery.gemini_api_key, 'AIzaSySecretZeroKnowledgeKey');
+
+  // 21d: Passkey (WebAuthn ES256 P-256 + PRF DEK unlock) cryptographic round-trip
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const spkiDer = publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+  const credId = crypto.randomBytes(16).toString('base64url');
+  const prfSecret = crypto.randomBytes(32);
+  const prfKek = await derivePrfKek(prfSecret, saltB64);
+  const wrappedDekPasskey = await wrapDek(unlockedDekAfterRecovery, prfKek);
+
+  const regOptRes = await e2eeReq('POST', '/api/passkey/register/options', {}, newLoginRes.body.token);
+  assert.strictEqual(regOptRes.status, 200);
+  const regVerRes = await e2eeReq('POST', '/api/passkey/register/verify', {
+    challenge: regOptRes.body.challenge,
+    credentialId: credId,
+    publicKeySpki: spkiDer.toString('base64url'),
+    alg: -7,
+    prfEnabled: true,
+    wrappedDekPasskey,
+    label: 'Windows Hello Test'
+  }, newLoginRes.body.token);
+  assert.strictEqual(regVerRes.status, 200);
+
+  const authOptRes = await e2eeReq('POST', '/api/auth/passkey/options', { username: 'e2ee_student' });
+  assert.strictEqual(authOptRes.status, 200);
+  assert.ok(authOptRes.body.allowCredentialIds.includes(credId));
+
+  const clientDataObj = { type: 'webauthn.get', challenge: authOptRes.body.challenge, origin: 'http://localhost:3001' };
+  const clientDataJSON = Buffer.from(JSON.stringify(clientDataObj), 'utf-8');
+  const rpIdHash = crypto.createHash('sha256').update('localhost').digest();
+  const flagsAndCounter = Buffer.from([0x05, 0x00, 0x00, 0x00, 0x01]); // UP+UV + counter=1
+  const authenticatorData = Buffer.concat([rpIdHash, flagsAndCounter]);
+  const signedBytes = Buffer.concat([authenticatorData, crypto.createHash('sha256').update(clientDataJSON).digest()]);
+  const signature = crypto.sign('sha256', signedBytes, privateKey);
+
+  const passkeyLoginRes = await e2eeReq('POST', '/api/auth/passkey/verify', {
+    challenge: authOptRes.body.challenge,
+    credentialId: credId,
+    clientDataJSON: clientDataJSON.toString('base64url'),
+    authenticatorData: authenticatorData.toString('base64url'),
+    signature: signature.toString('base64url')
+  });
+  assert.strictEqual(passkeyLoginRes.status, 200, 'Valid ES256 Passkey assertion must authenticate');
+  assert.ok(passkeyLoginRes.body.token, 'Passkey login must issue session token');
+
+  // Unwrap DEK via PRF and decrypt vault!
+  const prfKekLogin = await derivePrfKek(prfSecret, passkeyLoginRes.body.e2ee.kdfSalt);
+  const dekViaPasskey = await unwrapDek(passkeyLoginRes.body.passkey.wrappedDekPasskey, prfKekLogin);
+  const decryptedViaPasskey = await decryptVaultPayload<any>(passkeyLoginRes.body.e2ee.encryptedVault, dekViaPasskey);
+  assert.strictEqual(decryptedViaPasskey.snippets[0].text, '99887766');
+
+  // Tampered challenge/signature must be rejected
+  const authOpt2 = await e2eeReq('POST', '/api/auth/passkey/options', { username: 'e2ee_student' });
+  const badSigRes = await e2eeReq('POST', '/api/auth/passkey/verify', {
+    challenge: authOpt2.body.challenge,
+    credentialId: credId,
+    clientDataJSON: clientDataJSON.toString('base64url'), // stale challenge
+    authenticatorData: authenticatorData.toString('base64url'),
+    signature: signature.toString('base64url')
+  });
+  assert.strictEqual(badSigRes.status, 401, 'Replayed/mismatched Passkey challenge must fail with 401');
+
+  // 21e: AuthModal SSR includes Passkey & Recovery Key controls
+  const authModalHtml = ReactDOMServer.renderToString(
+    React.createElement(AuthModal, {
+      isOpen: true,
+      onClose: () => {},
+      events: [],
+      todos: [],
+      snippets: [],
+      sources: { googleConnected: false, icsFeeds: [], unipiAgendaMockConnected: false },
+      geminiApiKey: ''
+    })
+  );
+  assert.ok(authModalHtml.includes('Accedi con Passkey'), 'AuthModal must render Passkey login button');
+  assert.ok(authModalHtml.includes('Usa Recovery Key'), 'AuthModal must render Recovery Key password reset link');
+  const authModalSrc21 = fs.readFileSync('src/components/UniHubExtension/AuthModal.tsx', 'utf-8');
+  assert.ok(
+    authModalSrc21.includes('syncedData?.e2ee') && authModalSrc21.includes('setE2eeStatus(remote.e2ee)'),
+    'AuthModal must sync e2eeStatus immediately on login/register and profile reload'
+  );
+
+  // 21f: Passkey localhost bridge endpoints for Firefox/Chrome extensions
+  const bridgeInitRes = await e2eeReq('POST', '/api/passkey/bridge/init', {
+    mode: 'get',
+    options: { challenge: 'bridge-chal-123', allowCredentialIds: [credId] }
+  });
+  assert.strictEqual(bridgeInitRes.status, 200);
+  const bridgeId = bridgeInitRes.body.bridgeId;
+  assert.ok(bridgeId, 'Bridge init must return bridgeId');
+
+  const bridgeCompleteRes = await e2eeReq('POST', `/api/passkey/bridge/${bridgeId}/complete`, {
+    encryptedResult: { iv: 'iv123', ciphertext: 'ct123' }
+  });
+  assert.strictEqual(bridgeCompleteRes.status, 200);
+
+  const bridgePollRes = await e2eeReq('GET', `/api/passkey/bridge/${bridgeId}?consume=1`);
+  assert.strictEqual(bridgePollRes.status, 200);
+  assert.strictEqual(bridgePollRes.body.status, 'completed');
+  assert.strictEqual(bridgePollRes.body.encryptedResult.ciphertext, 'ct123');
+
+  const bridgePollAfterConsume = await e2eeReq('GET', `/api/passkey/bridge/${bridgeId}`);
+  assert.strictEqual(bridgePollAfterConsume.status, 404, 'Consumed bridge session must be deleted');
+
+  const passkeyClientSrc = fs.readFileSync('src/utils/passkeyClient.ts', 'utf-8');
+  assert.ok(passkeyClientSrc.includes('runPasskeyViaBridge') && passkeyClientSrc.includes('/passkey-bridge'), 'passkeyClient must route extension WebAuthn calls through localhost bridge');
+
+  console.log('  ✓ Test 21 passed: Zero-Knowledge E2EE vault, Recovery Key reset & Passkey (ES256 + PRF) verified.');
+}
+
+// Test 22: Teams & Google Sync Notifications (New & Modified Events) + Moodle Exclusion
+console.log('Test 22: Teams & Google Sync Notifications (New & Modified Events) + Moodle Exclusion');
+{
+  const { reconcileSyncedEvents, mergeNotifications, filterAllowedNotifications } = await import('../src/utils/syncNotifications');
+
+  const baseTeamsEvent: CalendarEvent = {
+    id: 'ics-uid-1',
+    title: 'Lezione Reti Logiche',
+    course: 'Reti Logiche',
+    start: '2026-12-10T09:00:00.000Z',
+    end: '2026-12-10T11:00:00.000Z',
+    location: 'Aula C2',
+    category: 'lezione',
+    source: 'teams_ics'
+  };
+
+  // 22a: First incremental Teams event triggers "Nuovo evento Teams"
+  const teamsAdd = reconcileSyncedEvents({
+    prevEvents: [],
+    incomingEvents: [baseTeamsEvent],
+    portal: 'Teams',
+    sourceFilter: 'teams_ics',
+    feedName: 'Canale Teams'
+  });
+  assert.strictEqual(teamsAdd.addedCount, 1);
+  assert.strictEqual(teamsAdd.newNotifications.length, 1);
+  assert.strictEqual(teamsAdd.newNotifications[0].portal, 'Teams');
+  assert.ok(teamsAdd.newNotifications[0].title.includes('Nuovo evento Teams: Lezione Reti Logiche'));
+
+  // 22b: Re-syncing identical event emits 0 notifications
+  const teamsNoChange = reconcileSyncedEvents({
+    prevEvents: teamsAdd.nextEvents,
+    incomingEvents: [baseTeamsEvent],
+    portal: 'Teams',
+    sourceFilter: 'teams_ics',
+    feedName: 'Canale Teams'
+  });
+  assert.strictEqual(teamsNoChange.addedCount, 0);
+  assert.strictEqual(teamsNoChange.updatedCount, 0);
+  assert.strictEqual(teamsNoChange.newNotifications.length, 0);
+
+  // 22c: Modifying time/location in Teams .ics updates nextEvents AND notifies modification
+  const modifiedTeamsEvent: CalendarEvent = {
+    ...baseTeamsEvent,
+    start: '2026-12-10T10:30:00.000Z',
+    end: '2026-12-10T12:30:00.000Z',
+    location: 'Aula Magna'
+  };
+  const teamsMod = reconcileSyncedEvents({
+    prevEvents: teamsAdd.nextEvents,
+    incomingEvents: [modifiedTeamsEvent],
+    portal: 'Teams',
+    sourceFilter: 'teams_ics',
+    feedName: 'Canale Teams'
+  });
+  assert.strictEqual(teamsMod.updatedCount, 1);
+  assert.strictEqual(teamsMod.nextEvents.find(e => e.id === 'ics-uid-1')?.location, 'Aula Magna');
+  assert.strictEqual(teamsMod.newNotifications.length, 1);
+  assert.ok(teamsMod.newNotifications[0].title.includes('Evento Teams modificato: Lezione Reti Logiche'));
+  assert.ok(teamsMod.newNotifications[0].excerpt.includes('Nuovo luogo: Aula Magna'));
+  assert.strictEqual(teamsMod.newNotifications[0].suggestedAction, undefined, 'Auto-applied Teams sync notifications must NOT prompt confirmation button');
+
+  // 22d: Google Calendar sync notifies new & modified events
+  const baseGoogleEvent: CalendarEvent = {
+    id: 'gcal-ev-1',
+    title: 'Ricevimento Prof',
+    start: '2026-12-11T14:00:00.000Z',
+    end: '2026-12-11T15:00:00.000Z',
+    location: 'Studio 12',
+    category: 'ricevimento',
+    source: 'google'
+  };
+  const gcalAdd = reconcileSyncedEvents({
+    prevEvents: teamsMod.nextEvents,
+    incomingEvents: [baseGoogleEvent],
+    portal: 'Google',
+    sourceFilter: 'google'
+  });
+  assert.strictEqual(gcalAdd.addedCount, 1);
+  assert.strictEqual(gcalAdd.newNotifications[0].portal, 'Google');
+  assert.ok(gcalAdd.newNotifications[0].title.includes('Nuovo evento Google: Ricevimento Prof'));
+
+  const gcalMod = reconcileSyncedEvents({
+    prevEvents: gcalAdd.nextEvents,
+    incomingEvents: [
+      { ...baseGoogleEvent, start: '2026-12-11T16:00:00.000Z', end: '2026-12-11T17:00:00.000Z' },
+      { ...baseGoogleEvent, id: 'gcal-ev-2', title: 'Seminario AI' }
+    ],
+    portal: 'Google',
+    sourceFilter: 'google'
+  });
+  assert.strictEqual(gcalMod.addedCount, 1);
+  assert.strictEqual(gcalMod.updatedCount, 1);
+  assert.strictEqual(gcalMod.newNotifications.length, 2);
+  assert.ok(gcalMod.newNotifications.some(n => n.title.includes('Nuovo evento Google: Seminario AI')));
+  assert.ok(gcalMod.newNotifications.some(n => n.title.includes('Evento Google modificato: Ricevimento Prof')));
+  assert.ok(gcalMod.newNotifications.every(n => !n.suggestedAction), 'Auto-applied Google sync notifications must NOT require confirmation button');
+
+  const panelSyncSrc = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  assert.ok(
+    panelSyncSrc.includes('updateGoogleCalendarEvent') && panelSyncSrc.includes('deleteGoogleCalendarEvent'),
+    'UniHubExtensionPanel must sync event updates and deletions back to Google Calendar without duplicating'
+  );
+
+  // 22e: Moodle/Alice/Valutami strictly stripped and duplicate notifications prevented
+  const merged = mergeNotifications(
+    [{ id: 'm1', portal: 'Moodle', title: 'Vecchio Moodle', excerpt: 'x', timestamp: new Date().toISOString(), isRead: false }],
+    [...teamsMod.newNotifications, ...teamsMod.newNotifications]
+  );
+  assert.strictEqual(merged.some(n => n.portal === 'Moodle'), false, 'Moodle notifications must be filtered out');
+  assert.strictEqual(merged.length, 1, 'Duplicate identical notifications must be deduplicated');
+  assert.strictEqual(filterAllowedNotifications(INITIAL_NOTIFICATIONS).some(n => n.portal === 'Moodle'), false);
+
+  console.log('  ✓ Test 22 passed: Teams & Google sync notifications (new + modified) and Moodle removal verified.');
+}
+
+// =========================================================================
+// TEST 23: Google Auth Auto-Refresh & 1-to-1 Google Event Tracking
+// =========================================================================
+{
+  console.log('\nTest 23: Verifying Google OAuth auto-refresh handling and 1-to-1 googleEventId tracking...');
+  const {
+    GoogleAuthError,
+    isGoogleAuthError,
+    getLinkedGoogleEventId
+  } = await import('../src/utils/googleCalendar');
+  const { reconcileSyncedEvents } = await import('../src/utils/syncNotifications');
+
+  // 23a: isGoogleAuthError recognizes real Google 401 payload ("invalid authentication credentials")
+  assert.strictEqual(
+    isGoogleAuthError(new Error('Request had invalid authentication credentials. Expected OAuth 2 access token.')),
+    true,
+    'Google 401 invalid authentication credentials error must trigger silent token refresh'
+  );
+  assert.strictEqual(isGoogleAuthError(new GoogleAuthError('Token expired', 401)), true);
+  assert.strictEqual(isGoogleAuthError({ status: 403, message: 'Forbidden' }), true);
+  assert.strictEqual(isGoogleAuthError(new Error('Network timeout')), false);
+
+  // 23b: getLinkedGoogleEventId resolves both gcal-* and local manual/ai events with googleEventId
+  assert.strictEqual(getLinkedGoogleEventId('gcal-abc123'), 'abc123');
+  assert.strictEqual(
+    getLinkedGoogleEventId({ id: 'manual-42', googleEventId: 'g-event-999' }),
+    'g-event-999'
+  );
+  assert.strictEqual(getLinkedGoogleEventId({ id: 'manual-42' }), null);
+
+  // 23c: reconcileSyncedEvents matches local event <-> gcal-* event 1-to-1 via googleEventId without duplicating
+  const localLinkedEvent: CalendarEvent = {
+    id: 'manual-ricerca-op',
+    googleEventId: 'gcal-raw-101',
+    title: 'Ricerca Operativa',
+    course: 'Personale',
+    start: '2026-12-08T10:00:00.000Z',
+    end: '2026-12-08T12:00:00.000Z',
+    location: 'Aula B',
+    category: 'lezione',
+    source: 'unihub',
+    syncToGoogle: true
+  };
+  const gcalFetchedSame: CalendarEvent = {
+    id: 'gcal-gcal-raw-101',
+    googleEventId: 'gcal-raw-101',
+    title: 'Ricerca Operativa',
+    course: 'Google Calendar',
+    start: '2026-12-08T10:00:00.000Z',
+    end: '2026-12-08T12:00:00.000Z',
+    location: 'Aula B',
+    category: 'altro',
+    description: '',
+    source: 'google',
+    syncToGoogle: true
+  };
+
+  const noDupResult = reconcileSyncedEvents({
+    prevEvents: [localLinkedEvent],
+    incomingEvents: [gcalFetchedSame],
+    portal: 'Google',
+    sourceFilter: 'google'
+  });
+  assert.strictEqual(noDupResult.nextEvents.length, 1, 'Linked local+Google event must stay 1-to-1 without duplicating');
+  assert.strictEqual(noDupResult.nextEvents[0].id, 'manual-ricerca-op', 'Local event ID must be preserved on 1-to-1 match');
+  assert.strictEqual(noDupResult.addedCount, 0);
+  assert.strictEqual(noDupResult.updatedCount, 0);
+
+  const gcalMovedResult = reconcileSyncedEvents({
+    prevEvents: noDupResult.nextEvents,
+    incomingEvents: [{ ...gcalFetchedSame, start: '2026-12-08T14:00:00.000Z', end: '2026-12-08T16:00:00.000Z' }],
+    portal: 'Google',
+    sourceFilter: 'google'
+  });
+  assert.strictEqual(gcalMovedResult.nextEvents.length, 1);
+  assert.strictEqual(gcalMovedResult.nextEvents[0].id, 'manual-ricerca-op');
+  assert.strictEqual(gcalMovedResult.nextEvents[0].start, '2026-12-08T14:00:00.000Z');
+  assert.strictEqual(gcalMovedResult.updatedCount, 1);
+
+  // 23d: Verify token auto-refresh & persistence wiring across files
+  const sourcesModalSrc = fs.readFileSync('src/components/UniHubExtension/SourcesModal.tsx', 'utf-8');
+  const extAppSrc = fs.readFileSync('src/ExtensionApp.tsx', 'utf-8');
+  const webAppSrc = fs.readFileSync('src/App.tsx', 'utf-8');
+  const panelSrc = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  const apiClientSrc = fs.readFileSync('src/utils/apiClient.ts', 'utf-8');
+  const gcalUtilSrc = fs.readFileSync('src/utils/googleCalendar.ts', 'utf-8');
+
+  assert.ok(sourcesModalSrc.includes('isGoogleAuthError'), 'SourcesModal must use isGoogleAuthError');
+  assert.ok(extAppSrc.includes('runWithGoogleTokenRefresh'), 'ExtensionApp must use runWithGoogleTokenRefresh');
+  assert.ok(webAppSrc.includes('runWithGoogleTokenRefresh'), 'App must use runWithGoogleTokenRefresh');
+  assert.ok(
+    panelSrc.includes('runWithGoogleTokenRefresh') && panelSrc.includes('getLinkedGoogleEventId'),
+    'UniHubExtensionPanel must propagate updates/deletes with runWithGoogleTokenRefresh and getLinkedGoogleEventId'
+  );
+  assert.ok(apiClientSrc.includes('googleEventId:'), 'apiClient pushRemoteSync must persist googleEventId');
+  assert.ok(
+    gcalUtilSrc.includes('isPromiseIdentity'),
+    'googleCalendar connectGoogleCalendar must support Promise-based browser.identity.launchWebAuthFlow'
+  );
+
+  console.log('  ✓ Test 23 passed: Google OAuth auto-refresh & 1-to-1 googleEventId tracking verified.');
+}
+
+// =========================================================================
+// TEST 24: Persistent Background Pomodoro Timer & Catchup Rehydration
+// =========================================================================
+{
+  console.log('\nTest 24: Verifying timestamp-based Pomodoro runtime persistence & catchup rehydration...');
+  const {
+    DEFAULT_POMODORO_SETTINGS,
+    POMODORO_RUNTIME_STORAGE_KEY,
+    rehydratePomodoroRuntime,
+    applyCompletedPomodorosToTasks
+  } = await import('../src/utils/pomodoro');
+
+  const baseNow = 1_796_400_000_000;
+
+  // 24a: Running Pomodoro keeps counting down cleanly while extension is closed
+  const stillRunning = rehydratePomodoroRuntime(
+    {
+      mode: 'pomodoro',
+      isRunning: true,
+      remainingSeconds: 1500,
+      totalSeconds: 1500,
+      targetEndTimeMs: baseNow + 905_000,
+      sessionActive: true,
+      completedPomodorosInCycle: 0,
+      activeTaskId: 'p1',
+      updatedAtMs: baseNow - 595_000
+    },
+    DEFAULT_POMODORO_SETTINGS,
+    baseNow
+  );
+  assert.strictEqual(stillRunning.state.isRunning, true);
+  assert.strictEqual(stillRunning.state.remainingSeconds, 905);
+  assert.strictEqual(stillRunning.completedPomodorosDelta, 0);
+
+  // 24b: Timer finishing while closed (autoStartBreaks = false) advances to break paused & counts completed Pomodoro
+  const endedManual = rehydratePomodoroRuntime(
+    {
+      mode: 'pomodoro',
+      isRunning: true,
+      remainingSeconds: 600,
+      totalSeconds: 1500,
+      targetEndTimeMs: baseNow - 120_000,
+      sessionActive: true,
+      completedPomodorosInCycle: 0,
+      activeTaskId: 'p1',
+      updatedAtMs: baseNow - 720_000
+    },
+    { ...DEFAULT_POMODORO_SETTINGS, autoStartBreaks: false },
+    baseNow
+  );
+  assert.strictEqual(endedManual.mode, 'shortBreak');
+  assert.strictEqual(endedManual.state.isRunning, false);
+  assert.strictEqual(endedManual.state.remainingSeconds, 300);
+  assert.strictEqual(endedManual.completedPomodorosDelta, 1);
+  assert.strictEqual(endedManual.completedPomodorosInCycle, 1);
+  assert.strictEqual(endedManual.lastCompletedPhase, 'pomodoro');
+
+  // 24c: Timer finishing while closed (autoStartBreaks = true) lands inside ongoing break countdown
+  const endedAutoBreak = rehydratePomodoroRuntime(
+    {
+      mode: 'pomodoro',
+      isRunning: true,
+      remainingSeconds: 600,
+      totalSeconds: 1500,
+      targetEndTimeMs: baseNow - 120_000,
+      sessionActive: true,
+      completedPomodorosInCycle: 0,
+      activeTaskId: 'p1',
+      updatedAtMs: baseNow - 720_000
+    },
+    { ...DEFAULT_POMODORO_SETTINGS, autoStartBreaks: true },
+    baseNow
+  );
+  assert.strictEqual(endedAutoBreak.mode, 'shortBreak');
+  assert.strictEqual(endedAutoBreak.state.isRunning, true);
+  assert.strictEqual(endedAutoBreak.state.remainingSeconds, 180);
+  assert.strictEqual(endedAutoBreak.completedPomodorosDelta, 1);
+
+  // 24d: Paused timer preserves exact remainingSeconds without expiring
+  const paused = rehydratePomodoroRuntime(
+    {
+      mode: 'pomodoro',
+      isRunning: false,
+      remainingSeconds: 420,
+      totalSeconds: 1500,
+      targetEndTimeMs: null,
+      sessionActive: true,
+      completedPomodorosInCycle: 0,
+      activeTaskId: 'p1',
+      updatedAtMs: baseNow - 600_000
+    },
+    DEFAULT_POMODORO_SETTINGS,
+    baseNow
+  );
+  assert.strictEqual(paused.state.isRunning, false);
+  assert.strictEqual(paused.state.remainingSeconds, 420);
+  assert.strictEqual(paused.targetEndTimeMs, null);
+
+  // 24e: Multiple Pomodoros completed offline credit tasks sequentially
+  const catchupTasks = applyCompletedPomodorosToTasks(
+    [
+      { id: 't1', title: 'Ripasso Algebra', completedPomos: 1, targetPomos: 2, completed: false },
+      { id: 't2', title: 'Esercizi Fisica', completedPomos: 0, targetPomos: 2, completed: false }
+    ],
+    2,
+    't1',
+    true
+  );
+  assert.strictEqual(catchupTasks.nextTasks[0].completedPomos, 2);
+  assert.strictEqual(catchupTasks.nextTasks[0].completed, true);
+  assert.strictEqual(catchupTasks.nextTasks[1].completedPomos, 1);
+  assert.strictEqual(catchupTasks.nextActiveTaskId, 't2');
+
+  // 24f: Background script & UniHubExtensionPanel persistence checks
+  const panelSrc24 = fs.readFileSync('src/components/UniHubExtension/UniHubExtensionPanel.tsx', 'utf-8');
+  const bgSrc24 = fs.readFileSync('public/background.js', 'utf-8');
+  assert.ok(
+    panelSrc24.includes('POMODORO_RUNTIME_STORAGE_KEY') &&
+      panelSrc24.includes('rehydratePomodoroRuntime') &&
+      panelSrc24.includes('pomodoroTargetEndTimeMs'),
+    'UniHubExtensionPanel must persist & rehydrate Pomodoro timer via targetEndTimeMs'
+  );
+  assert.ok(
+    bgSrc24.includes(POMODORO_RUNTIME_STORAGE_KEY) &&
+      bgSrc24.includes('unihub_pomodoro_end') &&
+      bgSrc24.includes('setBadgeText'),
+    'background.js must schedule Pomodoro alarms and update toolbar badge text when closed'
+  );
+
+  console.log('  ✓ Test 24 passed: Persistent background Pomodoro timer & catchup rehydration verified.');
+}
+
+// =========================================================================
+// TEST 25: Configurable BACKEND_SERVER_IP Resolution Across App & Build
+// =========================================================================
+{
+  console.log('\nTest 25: Verifying configurable BACKEND_SERVER_IP resolution...');
+  const { parseBackendOrigin, getBackendOrigin } = await import('../src/utils/backendConfig');
+  const { getApiBaseUrl } = await import('../src/utils/apiClient');
+
+  assert.strictEqual(parseBackendOrigin(undefined), 'http://localhost:3001');
+  assert.strictEqual(parseBackendOrigin('192.168.1.42'), 'http://192.168.1.42:3001');
+  assert.strictEqual(parseBackendOrigin('10.0.0.5:4500'), 'http://10.0.0.5:4500');
+  assert.strictEqual(parseBackendOrigin('https://unihub.example.com/'), 'https://unihub.example.com');
+
+  const prevIp = process.env.BACKEND_SERVER_IP;
+  try {
+    process.env.BACKEND_SERVER_IP = '192.168.1.99';
+    assert.strictEqual(getBackendOrigin(), 'http://192.168.1.99:3001');
+    assert.strictEqual(getApiBaseUrl(), 'http://192.168.1.99:3001/api');
+  } finally {
+    if (prevIp === undefined) {
+      delete process.env.BACKEND_SERVER_IP;
+    } else {
+      process.env.BACKEND_SERVER_IP = prevIp;
+    }
+  }
+
+  const extSrc25 = fs.readFileSync('src/ExtensionApp.tsx', 'utf-8');
+  const sourcesSrc25 = fs.readFileSync('src/components/UniHubExtension/SourcesModal.tsx', 'utf-8');
+  const viteSrc25 = fs.readFileSync('vite.config.ts', 'utf-8');
+  const prepSrc25 = fs.readFileSync('scripts/prepare-extension.js', 'utf-8');
+  const srvSrc25 = fs.readFileSync('server/index.ts', 'utf-8');
+
+  assert.ok(!extSrc25.includes('http://localhost:3001'), 'ExtensionApp must not hardcode localhost:3001');
+  assert.ok(!sourcesSrc25.includes('http://localhost:3001'), 'SourcesModal must not hardcode localhost:3001');
+  assert.ok(viteSrc25.includes('BACKEND_SERVER_') && viteSrc25.includes('loadEnv'), 'vite.config.ts must expose & proxy BACKEND_SERVER_IP');
+  assert.ok(prepSrc25.includes('BACKEND_SERVER_IP'), 'prepare-extension.js must inject BACKEND_SERVER_IP host_permissions');
+  assert.ok(srvSrc25.includes('BACKEND_SERVER_IP'), 'server/index.ts must read BACKEND_SERVER_IP');
+
+  console.log('  ✓ Test 25 passed: Configurable BACKEND_SERVER_IP verified.');
 }
 
 console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');

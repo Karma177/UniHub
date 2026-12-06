@@ -13,10 +13,11 @@ export interface CalendarEvent {
   source: EventSource;
   description?: string;
   syncToGoogle?: boolean;
+  googleEventId?: string;
   recurrenceGroupId?: string;
 }
 
-export type PortalType = 'Moodle' | 'Teams' | 'Alice' | 'Valutami' | 'Email' | 'Classroom';
+export type PortalType = 'Moodle' | 'Teams' | 'Google' | 'Alice' | 'Valutami' | 'Email' | 'Classroom';
 
 export interface UnifiedNotification {
   id: string;
@@ -69,8 +70,18 @@ export interface CalendarSourceState {
   unipiAgendaMockConnected: boolean;
 }
 
+export interface AiDetectedRecurrence {
+  frequency: 'once' | 'daily' | 'weekly' | 'monthly' | 'custom';
+  weekdays?: number[]; // 0 = Dom, 1 = Lun, ..., 6 = Sab
+  untilDate?: string;  // YYYY-MM-DD (inclusivo)
+}
+
+export type AiDetectedEvent = Omit<CalendarEvent, 'id' | 'source'> & {
+  recurrence?: AiDetectedRecurrence;
+};
+
 export interface AiScanResult {
-  detectedEvents: Omit<CalendarEvent, 'id' | 'source'>[];
+  detectedEvents: AiDetectedEvent[];
   summary: string;
   confidence: number;
   engineUsed: 'gemini' | 'heuristic_parser';

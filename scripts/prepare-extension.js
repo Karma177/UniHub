@@ -1,14 +1,58 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+function resolveBackendHostPermission(rawIp, fallbackPort = 3001) {
+  const trimmed = String(rawIp || '').trim();
+  if (!trimmed) {
+    return `http://localhost:${fallbackPort}/*`;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return `${trimmed.replace(/\/+$/, '')}/*`;
+  }
+  const cleanHost = trimmed.replace(/\/+$/, '');
+  if (cleanHost.includes(':')) {
+    const hostPort =
+      cleanHost.startsWith('[') || cleanHost.split(':').length === 2
+        ? cleanHost
+        : `[${cleanHost}]:${fallbackPort}`;
+    return `http://${hostPort}/*`;
+  }
+  return `http://${cleanHost}:${fallbackPort}/*`;
+}
+
+function withConfiguredBackendPermission(manifestRaw, backendPermission) {
+  if (!backendPermission) return manifestRaw;
+  const parsed = JSON.parse(manifestRaw);
+  const perms = Array.isArray(parsed.host_permissions) ? [...parsed.host_permissions] : [];
+  if (!perms.includes(backendPermission)) {
+    perms.unshift(backendPermission);
+  }
+  parsed.host_permissions = perms;
+  return JSON.stringify(parsed, null, 2);
+}
 
 const distDir = path.resolve('dist');
 const distChromeDir = path.resolve('dist-chrome');
 const distFirefoxDir = path.resolve('dist-firefox');
 
 if (fs.existsSync(distDir)) {
-  // Read Firefox & Chrome manifests
-  const firefoxManifest = fs.readFileSync('public/manifest.firefox.json', 'utf-8');
-  const chromeManifest = fs.readFileSync('public/manifest.chrome.json', 'utf-8');
+  const backendHostPermission = resolveBackendHostPermission(
+    process.env.BACKEND_SERVER_IP,
+    process.env.PORT || 3001
+  );
+
+  // Read Firefox & Chrome manifests and inject configured BACKEND_SERVER_IP origin
+  const firefoxManifest = withConfiguredBackendPermission(
+    fs.readFileSync('public/manifest.firefox.json', 'utf-8'),
+    backendHostPermission
+  );
+  const chromeManifest = withConfiguredBackendPermission(
+    fs.readFileSync('public/manifest.chrome.json', 'utf-8'),
+    backendHostPermission
+  );
 
   // Remove stale extension output dirs before copying
   fs.rmSync(distChromeDir, { recursive: true, force: true });

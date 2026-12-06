@@ -62,22 +62,22 @@ export const INITIAL_CALENDAR_EVENTS: CalendarEvent[] = [
 export const INITIAL_NOTIFICATIONS: UnifiedNotification[] = [
   {
     id: 'notif-1',
-    portal: 'Moodle',
-    title: 'Basi di Dati: Avviso Seconda Prova in Itinere',
-    excerpt: 'È stata confermata la seconda prova intermedia per il 15 Dicembre alle 14:00 in Aula C2. Iscrizioni aperte su Moodle fino al 10 Dicembre.',
-    timestamp: new Date(Date.now() - 25 * 60 * 1000).toISOString(), // 25 mins ago
+    portal: 'Google',
+    title: 'Google Calendar: Ricevimento spostato alle 15:00',
+    excerpt: 'Nuovo orario: mar 15 dic · 15:00 - 16:30 · Aula C2',
+    timestamp: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
     isRead: false,
     course: 'Basi di Dati',
     suggestedAction: {
       type: 'add_event',
       label: 'Aggiungi a Calendario',
       payload: {
-        title: 'Seconda Prova in Itinere — Basi di Dati',
+        title: 'Ricevimento Basi di Dati',
         course: 'Basi di Dati e Sistemi Informativi',
-        start: '2026-12-15T14:00:00Z',
+        start: '2026-12-15T15:00:00Z',
         end: '2026-12-15T16:30:00Z',
         location: 'Aula C2 — Polo Fibonacci',
-        category: 'prova_itinere'
+        category: 'ricevimento'
       }
     }
   },

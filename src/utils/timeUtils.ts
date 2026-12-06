@@ -334,12 +334,44 @@ export function formatItalianSlashDate(input?: Date | string | null): string {
  * Handles backspace cleanly when the user deletes a slash.
  */
 export function autoFormatItalianDateSlashInput(nextValue: string, prevValue: string = ''): string {
-  // Se l'utente sta cancellando proprio lo slash finale (es. "13/" -> "13"), lascia cancellare
+  // Se l'utente sta cancellando proprio uno slash finale (es. "13/" -> "13"), lascia cancellare
   if (prevValue.length === nextValue.length + 1 && prevValue.endsWith('/') && !nextValue.endsWith('/')) {
     return nextValue;
   }
 
-  const digits = nextValue.replace(/\D/g, '').slice(0, 6);
+  const nextDigits = nextValue.replace(/\D/g, '').slice(0, 6);
+  const prevDigits = prevValue.replace(/\D/g, '');
+  const isDeleting = nextValue.length < prevValue.length && nextDigits.length <= prevDigits.length;
+
+  // Se la stringa contiene '/' (modifica in-place di gg/mm/aa), preserva i confini di ogni segmento
+  if (nextValue.includes('/')) {
+    const rawParts = nextValue.split('/').slice(0, 3);
+    const cleanParts = rawParts.map((part) => part.replace(/\D/g, '').slice(0, 2));
+
+    // Se tutti i segmenti sono vuoti dopo una cancellazione (es. "//"), pulisci il campo
+    if (cleanParts.every((p) => p.length === 0)) {
+      return isDeleting ? '' : cleanParts.join('/');
+    }
+
+    // Se esistono già 3 segmenti (gg/mm/aa) o stiamo cancellando dentro un campo con mese presente
+    if (cleanParts.length >= 3 || (cleanParts.length === 2 && cleanParts[1].length > 0 && isDeleting)) {
+      return cleanParts.join('/');
+    }
+
+    // Digitazione progressiva del mese ("13/04" -> "13/04/")
+    if (!isDeleting && cleanParts.length === 2 && cleanParts[1].length === 2) {
+      return `${cleanParts[0]}/${cleanParts[1]}/`;
+    }
+
+    return cleanParts.join('/');
+  }
+
+  // Se si sta cancellando su stringa ridotta a cifre senza slash (es. "13/" -> "1" se selezione multipla)
+  if (isDeleting && prevValue.includes('/')) {
+    return nextDigits;
+  }
+
+  const digits = nextDigits;
   if (digits.length === 0) return '';
   if (digits.length < 2) return digits;
   if (digits.length === 2) return `${digits}/`;
@@ -421,6 +453,66 @@ export function parseItalianDateToYyyyMmDd(dateStr: string): string | null {
   let year = parseInt(match[3], 10);
   if (year < 100) year = 2000 + year;
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Applica la formattazione automatica GG/MM/AA preservando la posizione del cursore
+ * quando l'utente modifica o cancella cifre dentro il campo (senza far scorrere i segmenti).
+ */
+export function applyItalianSlashDateInputWithCaret(
+  inputEl: { value: string; selectionStart?: number | null; setSelectionRange?: (start: number, end: number) => void },
+  prevVal: string,
+  setVal: (next: string) => void
+): string {
+  const rawVal = inputEl.value;
+  const caretBefore = inputEl.selectionStart ?? rawVal.length;
+  const formatted = autoFormatItalianDateSlashInput(rawVal, prevVal);
+  setVal(formatted);
+  if (
+    typeof window !== 'undefined' &&
+    typeof inputEl.setSelectionRange === 'function' &&
+    formatted !== rawVal &&
+    caretBefore < rawVal.length
+  ) {
+    const nextCaret = Math.min(caretBefore, formatted.length);
+    window.requestAnimationFrame(() => {
+      inputEl.setSelectionRange?.(nextCaret, nextCaret);
+    });
+  }
+  return formatted;
+}
+
+export function formatIsoToHhMm(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function getCurrentHhMm(now: Date = new Date()): string {
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+export function parseTodoDueDateTime(dateInput: string, timeInput?: string): string | undefined {
+  const trimmedDate = (dateInput || '').trim();
+  if (!trimmedDate) return undefined;
+
+  const yyyyMmDd = parseItalianDateToYyyyMmDd(trimmedDate);
+  if (yyyyMmDd) {
+    const cleanTime = timeInput && /^\d{1,2}:\d{2}$/.test(timeInput.trim())
+      ? timeInput.trim().padStart(5, '0')
+      : '23:59';
+    const dt = new Date(`${yyyyMmDd}T${cleanTime}:00`);
+    if (!isNaN(dt.getTime())) {
+      return dt.toISOString();
+    }
+  }
+
+  const parsed = parseItalianDateTimeInput(trimmedDate);
+  if (parsed) return parsed;
+  const fallback = new Date(trimmedDate);
+  if (!isNaN(fallback.getTime())) return fallback.toISOString();
+  return undefined;
 }
 
 export function formatTimeRange(startIso?: string | null, endIso?: string | null): string {

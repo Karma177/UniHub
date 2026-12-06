@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { UnifiedNotification, PortalType } from '../../types';
-import { CheckCheck, CheckSquare, Copy, Calendar, Check, ArrowLeft, BookOpen, Users, Mail } from 'lucide-react';
+import { CheckCheck, CheckSquare, Copy, Calendar, Check, ArrowLeft, Users, Mail } from 'lucide-react';
+import { filterAllowedNotifications } from '../../utils/syncNotifications';
 
 interface UnifiedNotificationsViewProps {
   notifications: UnifiedNotification[];
@@ -24,10 +25,8 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
   const [filterPortal, setFilterPortal] = useState<string>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Strictly filter out any Alice or Valutami notifications
-  const allowedNotifications = notifications.filter(
-    n => n.portal !== 'Alice' && n.portal !== 'Valutami'
-  );
+  // Esclude portali non implementati/rimossi (Alice, Valutami, Moodle)
+  const allowedNotifications = filterAllowedNotifications(notifications);
 
   const filtered = allowedNotifications.filter(n => {
     if (filterPortal === 'all') return true;
@@ -36,10 +35,10 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
 
   const getPortalStyle = (portal: PortalType) => {
     switch (portal) {
-      case 'Moodle':
-        return 'bg-orange-50 text-orange-800 border-orange-200';
       case 'Teams':
         return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+      case 'Google':
+        return 'bg-blue-50 text-blue-800 border-blue-200';
       case 'Email':
         return 'bg-rose-50 text-rose-800 border-rose-200';
       default:
@@ -118,21 +117,6 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
 
             <button
               type="button"
-              onClick={() => setFilterPortal('Moodle')}
-              aria-label="Moodle"
-              title="Moodle"
-              aria-pressed={filterPortal === 'Moodle'}
-              className={`p-1.5 rounded-md transition-colors flex items-center justify-center ${
-                filterPortal === 'Moodle'
-                  ? 'bg-blue-600 text-white shadow-2xs'
-                  : 'text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <BookOpen size={14} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
               onClick={() => setFilterPortal('Teams')}
               aria-label="Teams"
               title="Teams"
@@ -144,6 +128,21 @@ export const UnifiedNotificationsView: React.FC<UnifiedNotificationsViewProps> =
               }`}
             >
               <Users size={14} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterPortal('Google')}
+              aria-label="Google Calendar"
+              title="Google Calendar"
+              aria-pressed={filterPortal === 'Google'}
+              className={`p-1.5 rounded-md transition-colors flex items-center justify-center ${
+                filterPortal === 'Google'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Calendar size={14} aria-hidden="true" />
             </button>
 
             <button

@@ -12,21 +12,26 @@ import {
   getUrgencyTheme,
   getPriorityFlagStyle,
   isEventExpired,
-  formatIsoToItalianDate,
   formatIsoToItalianDateTime,
   formatItalianSlashDate,
-  autoFormatItalianDateSlashInput,
+  formatIsoToHhMm,
+  getCurrentHhMm,
+  applyItalianSlashDateInputWithCaret,
+  parseTodoDueDateTime,
   parseItalianDateTimeInput,
   parseItalianDateToYyyyMmDd
 } from '../../utils/timeUtils';
 import {
+  RecurrenceConfig,
   RecurrenceFrequency,
   SeriesEditScope,
   ITALIAN_WEEKDAY_OPTIONS,
   getDefaultUntilDate,
   formatYyyyMmDd,
   generateRecurringEvents,
-  applySeriesEventEdit
+  inferRecurrenceFromSeries,
+  applySeriesEventEdit,
+  applySeriesEventDelete
 } from '../../utils/recurrenceUtils';
 import { Plus, Trash2, Calendar, Calendar1, CalendarDays, List, MapPin, ChevronDown, Pencil, CheckSquare, Square, BookOpen, Flag, AlertTriangle, GraduationCap, Clock, Users, FileCheck, Repeat, SlidersHorizontal, History } from 'lucide-react';
 
@@ -80,6 +85,129 @@ function formatDateTimeLocalForInput(iso?: string | null): string {
   return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
 }
 
+const RECURRENCE_FREQUENCY_OPTIONS: Array<{ id: RecurrenceFrequency; label: string }> = [
+  { id: 'once', label: 'Una volta' },
+  { id: 'daily', label: 'Ogni giorno' },
+  { id: 'weekly', label: 'Ogni settimana' },
+  { id: 'monthly', label: 'Ogni mese' },
+  { id: 'custom', label: 'Personalizzato' }
+];
+
+interface RecurrenceControlsProps {
+  testId?: string;
+  untilInputId: string;
+  freq: RecurrenceFrequency;
+  onSelectFreq: (freq: RecurrenceFrequency) => void;
+  weekdays: number[];
+  onToggleWeekday: (dayValue: number) => void;
+  until: string;
+  onUntilChange: (val: string) => void;
+}
+
+const RecurrenceControls: React.FC<RecurrenceControlsProps> = ({
+  testId = 'event-recurrence-section',
+  untilInputId,
+  freq,
+  onSelectFreq,
+  weekdays,
+  onToggleWeekday,
+  until,
+  onUntilChange
+}) => (
+  <div
+    data-testid={testId}
+    className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2"
+  >
+    <div className="flex items-center justify-between gap-1">
+      <label className="text-xs font-bold text-slate-700 uppercase flex items-center gap-1">
+        <Repeat size={12} className="text-blue-700" aria-hidden="true" />
+        <span>Ripetizione</span>
+      </label>
+    </div>
+
+    <div className="flex items-center gap-1.5 flex-wrap">
+      {RECURRENCE_FREQUENCY_OPTIONS.map((opt) => (
+        <button
+          key={opt.id}
+          type="button"
+          onClick={() => onSelectFreq(opt.id)}
+          aria-pressed={freq === opt.id}
+          className={`px-2 py-0.5 text-[11px] rounded-lg font-bold border transition-colors cursor-pointer ${
+            freq === opt.id
+              ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+
+    {freq === 'custom' && (
+      <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+        <div className="text-[11px] font-semibold text-slate-700">
+          Giorni della settimana:
+        </div>
+        <div className="flex items-center gap-1 flex-wrap">
+          {ITALIAN_WEEKDAY_OPTIONS.map((day) => {
+            const selected = weekdays.includes(day.value);
+            return (
+              <button
+                key={day.value}
+                type="button"
+                onClick={() => onToggleWeekday(day.value)}
+                aria-pressed={selected}
+                aria-label={day.label}
+                title={day.label}
+                className={`px-2 py-0.5 text-[11px] rounded-md font-bold border transition-colors cursor-pointer ${
+                  selected
+                    ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {day.short}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    )}
+
+    {freq !== 'once' && (
+      <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-2">
+        <label
+          htmlFor={untilInputId}
+          className="text-[11px] font-semibold text-slate-700 shrink-0"
+        >
+          Fino a..
+        </label>
+        <input
+          id={untilInputId}
+          type="text"
+          placeholder="gg/mm/aa"
+          value={until}
+          onChange={(e) => {
+            applyItalianSlashDateInputWithCaret(e.currentTarget, until, onUntilChange);
+          }}
+          className="flex-1 min-w-0 border border-slate-300 rounded px-2 py-1 text-xs font-mono bg-white text-slate-800 focus:outline-none focus:border-blue-500"
+        />
+      </div>
+    )}
+  </div>
+);
+
+type PendingSeriesAction =
+  | {
+      kind: 'edit';
+      original: CalendarEvent;
+      updated: CalendarEvent;
+      updatedRecurrence?: RecurrenceConfig;
+    }
+  | {
+      kind: 'delete';
+      original: CalendarEvent;
+    };
+
 export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   events,
   onAddEvent,
@@ -125,6 +253,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const [editTodoText, setEditTodoText] = useState('');
   const [editTodoCourse, setEditTodoCourse] = useState('');
   const [editTodoDueDate, setEditTodoDueDate] = useState('');
+  const [editTodoDueTime, setEditTodoDueTime] = useState('');
   const [editTodoPriority, setEditTodoPriority] = useState<PriorityLevel>('media');
   const [editTodoCompleted, setEditTodoCompleted] = useState(false);
 
@@ -143,10 +272,17 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
   const [recurrenceUntil, setRecurrenceUntil] = useState('');
   const [recurrenceUntilTouched, setRecurrenceUntilTouched] = useState(false);
   const [showExpiredInList, setShowExpiredInList] = useState(false);
-  const [pendingSeriesEdit, setPendingSeriesEdit] = useState<{
-    original: CalendarEvent;
-    updated: CalendarEvent;
+  const [editAdvancedMode, setEditAdvancedMode] = useState(false);
+  const [editRecurrenceFreq, setEditRecurrenceFreq] = useState<RecurrenceFrequency>('once');
+  const [editRecurrenceWeekdays, setEditRecurrenceWeekdays] = useState<number[]>([]);
+  const [editRecurrenceUntil, setEditRecurrenceUntil] = useState('');
+  const [editRecurrenceUntilTouched, setEditRecurrenceUntilTouched] = useState(false);
+  const [editInitialRecurrence, setEditInitialRecurrence] = useState<{
+    frequency: RecurrenceFrequency;
+    weekdaysKey: string;
+    untilYyyyMmDd?: string;
   } | null>(null);
+  const [pendingSeriesAction, setPendingSeriesAction] = useState<PendingSeriesAction | null>(null);
   const [editCustomDurationOpen, setEditCustomDurationOpen] = useState(false);
   const timeGridScrollRef = useRef<HTMLDivElement>(null);
   const todayListAnchorRef = useRef<HTMLDivElement>(null);
@@ -206,27 +342,69 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     setEditEventDetailsOpen(false);
     setEditEventTitle(evt.title);
     setEditEventCourse(evt.course || '');
-    setEditEventDate(formatIsoToItalianDate(evt.start));
+    const formattedDate = evt.start ? formatItalianSlashDate(evt.start) : '';
+    setEditEventDate(formattedDate);
     setEditEventStartTime(formatTimeForInput(evt.start));
     setEditEventEndTime(formatTimeForInput(evt.end));
     setEditEventLocation(evt.location || '');
     setEditEventCategory(evt.category);
     setEditEventDescription(evt.description || '');
+
+    const inferred = inferRecurrenceFromSeries(events, evt);
+    const startYyyyMmDd = parseItalianDateToYyyyMmDd(formattedDate) || formatYyyyMmDd(new Date());
+    setEditAdvancedMode(inferred.isSeries);
+    setEditRecurrenceFreq(inferred.frequency);
+    setEditRecurrenceWeekdays(inferred.weekdays);
+    if (inferred.untilDate) {
+      setEditRecurrenceUntil(formatItalianSlashDate(inferred.untilDate));
+      setEditRecurrenceUntilTouched(true);
+    } else {
+      setEditRecurrenceUntil(formatItalianSlashDate(getDefaultUntilDate(startYyyyMmDd)));
+      setEditRecurrenceUntilTouched(false);
+    }
+    setEditInitialRecurrence({
+      frequency: inferred.frequency,
+      weekdaysKey: [...inferred.weekdays].sort().join(','),
+      untilYyyyMmDd: inferred.untilDate
+    });
   };
 
-  const openEditTodo = (todo: TodoItem) => {
-    setEditingTodo(todo);
-    setEditTodoText(todo.text);
-    setEditTodoCourse(todo.course || '');
-    setEditTodoDueDate(formatIsoToItalianDateTime(todo.dueDate));
-    setEditTodoPriority(todo.priority);
-    setEditTodoCompleted(todo.completed);
+  const hasSiblingSeriesEvents = (evt: CalendarEvent): boolean =>
+    Boolean(
+      evt.recurrenceGroupId &&
+        events.some(ev => ev.id !== evt.id && ev.recurrenceGroupId === evt.recurrenceGroupId)
+    );
+
+  const requestDeleteEvent = (evt: CalendarEvent) => {
+    if (hasSiblingSeriesEvents(evt)) {
+      setPendingSeriesAction({ kind: 'delete', original: evt });
+      return;
+    }
+    onDeleteEvent(evt.id);
+    if (editingEvent?.id === evt.id) {
+      setEditingEvent(null);
+    }
   };
 
-  const applySeriesEditWithScope = (scope: SeriesEditScope) => {
-    if (!pendingSeriesEdit) return;
-    const { original, updated } = pendingSeriesEdit;
-    const nextAll = applySeriesEventEdit(events, original, updated, scope);
+  const applySeriesActionWithScope = (scope: SeriesEditScope) => {
+    if (!pendingSeriesAction) return;
+    if (pendingSeriesAction.kind === 'delete') {
+      const nextAll = applySeriesEventDelete(events, pendingSeriesAction.original, scope);
+      if (onUpdateEvents) {
+        onUpdateEvents(nextAll);
+      } else {
+        const nextIds = new Set(nextAll.map(e => e.id));
+        events.forEach(ev => {
+          if (!nextIds.has(ev.id)) onDeleteEvent(ev.id);
+        });
+      }
+      setPendingSeriesAction(null);
+      setEditingEvent(null);
+      return;
+    }
+
+    const { original, updated, updatedRecurrence } = pendingSeriesAction;
+    const nextAll = applySeriesEventEdit(events, original, updated, scope, updatedRecurrence);
     if (onUpdateEvents) {
       onUpdateEvents(nextAll, updated.title);
     } else if (onUpdateEvent) {
@@ -236,8 +414,40 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
         }
       });
     }
-    setPendingSeriesEdit(null);
+    setPendingSeriesAction(null);
     setEditingEvent(null);
+  };
+
+  const openEditTodo = (todo: TodoItem) => {
+    setEditingTodo(todo);
+    setEditTodoText(todo.text);
+    setEditTodoCourse(todo.course || '');
+    setEditTodoDueDate(todo.dueDate ? formatItalianSlashDate(todo.dueDate) : '');
+    setEditTodoDueTime(todo.dueDate ? formatIsoToHhMm(todo.dueDate) : getCurrentHhMm(new Date()));
+    setEditTodoPriority(todo.priority);
+    setEditTodoCompleted(todo.completed);
+  };
+
+  const toggleEditRecurrenceWeekday = (dayValue: number) => {
+    setEditRecurrenceWeekdays(prev =>
+      prev.includes(dayValue) ? prev.filter(d => d !== dayValue) : [...prev, dayValue]
+    );
+  };
+
+  const handleSelectEditRecurrenceFreq = (freq: RecurrenceFrequency) => {
+    setEditRecurrenceFreq(freq);
+    const yyyyMmDd = parseItalianDateToYyyyMmDd(editEventDate) || editEventDate;
+    if (freq !== 'once') {
+      if (!editRecurrenceUntil || !editRecurrenceUntilTouched) {
+        setEditRecurrenceUntil(formatItalianSlashDate(getDefaultUntilDate(yyyyMmDd, freq)));
+      }
+      if (freq === 'custom' && editRecurrenceWeekdays.length === 0 && yyyyMmDd) {
+        const parsed = new Date(`${yyyyMmDd}T12:00:00`);
+        if (!isNaN(parsed.getTime())) {
+          setEditRecurrenceWeekdays([parsed.getDay()]);
+        }
+      }
+    }
   };
 
   const handleSaveEditEvent = (e: React.FormEvent) => {
@@ -263,13 +473,50 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
       description: editEventDescription.trim() || undefined
     };
 
-    const hasOtherSeriesEvents = Boolean(
-      editingEvent.recurrenceGroupId &&
-        events.some(ev => ev.id !== editingEvent.id && ev.recurrenceGroupId === editingEvent.recurrenceGroupId)
-    );
+    const untilYyyyMmDd = editRecurrenceUntil
+      ? (parseItalianDateToYyyyMmDd(editRecurrenceUntil) || editRecurrenceUntil)
+      : undefined;
 
-    if (hasOtherSeriesEvents) {
-      setPendingSeriesEdit({ original: editingEvent, updated });
+    const effectiveRecurrence: RecurrenceConfig = editAdvancedMode
+      ? {
+          frequency: editRecurrenceFreq,
+          weekdays: editRecurrenceWeekdays,
+          untilDate: untilYyyyMmDd
+        }
+      : { frequency: 'once' };
+
+    const recurrenceChanged = editInitialRecurrence
+      ? effectiveRecurrence.frequency !== editInitialRecurrence.frequency ||
+        (effectiveRecurrence.frequency === 'custom' &&
+          [...(effectiveRecurrence.weekdays || [])].sort().join(',') !== editInitialRecurrence.weekdaysKey) ||
+        (effectiveRecurrence.frequency !== 'once' &&
+          untilYyyyMmDd !== editInitialRecurrence.untilYyyyMmDd)
+      : effectiveRecurrence.frequency !== 'once';
+
+    if (hasSiblingSeriesEvents(editingEvent)) {
+      setPendingSeriesAction({
+        kind: 'edit',
+        original: editingEvent,
+        updated,
+        updatedRecurrence: recurrenceChanged ? effectiveRecurrence : undefined
+      });
+      return;
+    }
+
+    if (effectiveRecurrence.frequency !== 'once') {
+      const nextAll = applySeriesEventEdit(
+        events,
+        editingEvent,
+        updated,
+        'single',
+        effectiveRecurrence
+      );
+      if (onUpdateEvents) {
+        onUpdateEvents(nextAll, updated.title);
+      } else {
+        onUpdateEvent?.(updated);
+      }
+      setEditingEvent(null);
       return;
     }
 
@@ -281,18 +528,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
     e.preventDefault();
     if (!editingTodo || !editTodoText.trim()) return;
 
-    let parsedDueDate: string | undefined;
-    if (editTodoDueDate.trim()) {
-      const parsed = parseItalianDateTimeInput(editTodoDueDate);
-      if (parsed) {
-        parsedDueDate = parsed;
-      } else {
-        const d = new Date(editTodoDueDate);
-        if (!isNaN(d.getTime())) {
-          parsedDueDate = d.toISOString();
-        }
-      }
-    }
+    const parsedDueDate = parseTodoDueDateTime(editTodoDueDate, editTodoDueTime);
 
     const updated: TodoItem = {
       ...editingTodo,
@@ -961,7 +1197,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onDeleteEvent(evt.id);
+                                requestDeleteEvent(evt);
                               }}
                               className="text-slate-600 hover:text-rose-700 p-1 rounded hover:bg-rose-50 hover:scale-115 active:scale-90 transition-all duration-150"
                               title="Elimina evento"
@@ -1398,7 +1634,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onDeleteEvent(evt.id);
+                            requestDeleteEvent(evt);
                           }}
                           aria-label="Elimina evento"
                           title="Elimina evento"
@@ -1626,7 +1862,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        onDeleteEvent(evt.id);
+                                        requestDeleteEvent(evt);
                                       }}
                                       aria-label="Elimina evento"
                                       title="Elimina evento"
@@ -1777,8 +2013,7 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     placeholder="gg/mm/aa"
                     value={newDate}
                     onChange={(e) => {
-                      const formatted = autoFormatItalianDateSlashInput(e.target.value, newDate);
-                      setNewDate(formatted);
+                      const formatted = applyItalianSlashDateInputWithCaret(e.currentTarget, newDate, setNewDate);
                       if (!recurrenceUntilTouched) {
                         const yyyyMmDd = parseItalianDateToYyyyMmDd(formatted);
                         if (yyyyMmDd) {
@@ -1871,95 +2106,19 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                     </div>
 
                     {advancedAddMode && (
-                      <div
-                        data-testid="event-recurrence-section"
-                        className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <label className="text-xs font-bold text-slate-700 uppercase flex items-center gap-1">
-                            <Repeat size={12} className="text-blue-700" aria-hidden="true" />
-                            <span>Ripetizione</span>
-                          </label>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {(
-                            [
-                              { id: 'once', label: 'Una volta' },
-                              { id: 'daily', label: 'Ogni giorno' },
-                              { id: 'weekly', label: 'Ogni settimana' },
-                              { id: 'monthly', label: 'Ogni mese' },
-                              { id: 'custom', label: 'Personalizzato' }
-                            ] as Array<{ id: RecurrenceFrequency; label: string }>
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => handleSelectRecurrenceFreq(opt.id)}
-                              aria-pressed={recurrenceFreq === opt.id}
-                              className={`px-2 py-0.5 text-[11px] rounded-lg font-bold border transition-colors cursor-pointer ${
-                                recurrenceFreq === opt.id
-                                  ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
-                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {recurrenceFreq === 'custom' && (
-                          <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
-                            <div className="text-[11px] font-semibold text-slate-700">
-                              Giorni della settimana:
-                            </div>
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {ITALIAN_WEEKDAY_OPTIONS.map((day) => {
-                                const selected = recurrenceWeekdays.includes(day.value);
-                                return (
-                                  <button
-                                    key={day.value}
-                                    type="button"
-                                    onClick={() => toggleRecurrenceWeekday(day.value)}
-                                    aria-pressed={selected}
-                                    aria-label={day.label}
-                                    title={day.label}
-                                    className={`px-2 py-0.5 text-[11px] rounded-md font-bold border transition-colors cursor-pointer ${
-                                      selected
-                                        ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
-                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    {day.short}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {recurrenceFreq !== 'once' && (
-                          <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-2">
-                            <label
-                              htmlFor="recurrence-until-input"
-                              className="text-[11px] font-semibold text-slate-700 shrink-0"
-                            >
-                              Fino a..
-                            </label>
-                            <input
-                              id="recurrence-until-input"
-                              type="text"
-                              placeholder="gg/mm/aa"
-                              value={recurrenceUntil}
-                              onChange={(e) => {
-                                setRecurrenceUntilTouched(true);
-                                setRecurrenceUntil(autoFormatItalianDateSlashInput(e.target.value, recurrenceUntil));
-                              }}
-                              className="flex-1 min-w-0 border border-slate-300 rounded px-2 py-1 text-xs font-mono bg-white text-slate-800 focus:outline-none focus:border-blue-500"
-                            />
-                          </div>
-                        )}
-                      </div>
+                      <RecurrenceControls
+                        testId="event-recurrence-section"
+                        untilInputId="recurrence-until-input"
+                        freq={recurrenceFreq}
+                        onSelectFreq={handleSelectRecurrenceFreq}
+                        weekdays={recurrenceWeekdays}
+                        onToggleWeekday={toggleRecurrenceWeekday}
+                        until={recurrenceUntil}
+                        onUntilChange={(val) => {
+                          setRecurrenceUntilTouched(true);
+                          setRecurrenceUntil(val);
+                        }}
+                      />
                     )}
 
                     <div>
@@ -2075,9 +2234,19 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="05-11-26"
+                    placeholder="05/11/26"
                     value={editEventDate}
-                    onChange={(e) => setEditEventDate(autoFormatItalianDateSlashInput(e.target.value, editEventDate))}
+                    onChange={(e) => {
+                      const formatted = applyItalianSlashDateInputWithCaret(e.currentTarget, editEventDate, setEditEventDate);
+                      if (!editRecurrenceUntilTouched) {
+                        const yyyyMmDd = parseItalianDateToYyyyMmDd(formatted);
+                        if (yyyyMmDd) {
+                          setEditRecurrenceUntil(
+                            formatItalianSlashDate(getDefaultUntilDate(yyyyMmDd, editRecurrenceFreq))
+                          );
+                        }
+                      }
+                    }}
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
@@ -2214,32 +2383,70 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
                 )}
               </div>
 
-              <div className="pt-2 flex justify-between items-center border-t border-slate-200 mt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (editingEvent && onDeleteEvent) {
-                      onDeleteEvent(editingEvent.id);
-                    }
-                    setEditingEvent(null);
+              {editAdvancedMode && (
+                <RecurrenceControls
+                  testId="edit-event-recurrence-section"
+                  untilInputId="edit-recurrence-until-input"
+                  freq={editRecurrenceFreq}
+                  onSelectFreq={handleSelectEditRecurrenceFreq}
+                  weekdays={editRecurrenceWeekdays}
+                  onToggleWeekday={toggleEditRecurrenceWeekday}
+                  until={editRecurrenceUntil}
+                  onUntilChange={(val) => {
+                    setEditRecurrenceUntilTouched(true);
+                    setEditRecurrenceUntil(val);
                   }}
-                  className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-bold text-xs flex items-center gap-1 transition-colors"
-                  title="Elimina evento"
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                  <span>Elimina</span>
-                </button>
-                <div className="flex gap-2">
+                />
+              )}
+
+              <div className="pt-2 flex justify-between items-center gap-2 border-t border-slate-200 mt-3 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="toggle-advanced-edit-event-mode"
+                    aria-pressed={editAdvancedMode}
+                    onClick={() => {
+                      const next = !editAdvancedMode;
+                      setEditAdvancedMode(next);
+                      if (next && editRecurrenceFreq === 'once' && !editRecurrenceUntil) {
+                        const yyyyMmDd = parseItalianDateToYyyyMmDd(editEventDate) || formatYyyyMmDd(new Date());
+                        setEditRecurrenceUntil(formatItalianSlashDate(getDefaultUntilDate(yyyyMmDd)));
+                      }
+                    }}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border flex items-center gap-1 transition-colors cursor-pointer ${
+                      editAdvancedMode
+                        ? 'bg-blue-50 text-blue-800 border-blue-300'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <SlidersHorizontal size={12} aria-hidden="true" />
+                    <span>Modalità avanzata</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (editingEvent) {
+                        requestDeleteEvent(editingEvent);
+                      }
+                    }}
+                    className="px-2 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                    title="Elimina evento"
+                  >
+                    <Trash2 size={13} aria-hidden="true" />
+                    <span>Elimina</span>
+                  </button>
+                </div>
+                <div className="flex gap-2 ml-auto">
                   <button
                     type="button"
                     onClick={() => setEditingEvent(null)}
-                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium"
+                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded text-xs font-medium cursor-pointer"
                   >
                     Annulla
                   </button>
                   <button
                     type="submit"
-                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs"
+                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs shadow-xs cursor-pointer"
                   >
                     Salva Modifiche
                   </button>
@@ -2250,50 +2457,55 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
         </div>
       )}
 
-      {/* Recurring Series Edit Confirmation Modal */}
-      {pendingSeriesEdit && (
+      {/* Recurring Series Edit / Delete Confirmation Modal */}
+      {pendingSeriesAction && (
         <div
           data-testid="series-edit-confirm-modal"
           className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
         >
           <div className="bg-white rounded-xl shadow-xl max-w-xs w-full p-4 border border-slate-300 space-y-3">
-            <div className="flex items-center gap-2 text-slate-900">
-              <Repeat size={15} className="text-blue-600 shrink-0" aria-hidden="true" />
-              <h3 className="font-bold text-sm">Vuoi modificare solo questo evento?</h3>
+            <div className="flex items-start gap-2 text-slate-900">
+              {pendingSeriesAction.kind === 'delete' ? (
+                <Trash2 size={15} className="text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <Repeat size={15} className="text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <h3 className="font-bold text-sm leading-snug">
+                {pendingSeriesAction.kind === 'delete'
+                  ? 'Vuoi eliminare solo questo, tutti gli eventi futuri o tutti gli eventi della ripetizione?'
+                  : 'Vuoi modificare solo questo, tutti gli eventi futuri o tutti gli eventi della ripetizione?'}
+              </h3>
             </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              Questo evento fa parte di una serie ricorrente. Scegli quali occorrenze aggiornare:
-            </p>
             <div className="space-y-1.5 text-xs">
               <button
                 type="button"
                 data-testid="series-edit-single-btn"
-                onClick={() => applySeriesEditWithScope('single')}
-                className="w-full px-3 py-2 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 font-semibold text-left border border-slate-200 transition-colors cursor-pointer"
+                onClick={() => applySeriesActionWithScope('single')}
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 hover:bg-blue-600 text-slate-800 hover:text-white font-semibold text-left border border-slate-200 hover:border-blue-600 transition-colors cursor-pointer"
               >
-                Questo evento
+                Solo questo
               </button>
               <button
                 type="button"
                 data-testid="series-edit-following-btn"
-                onClick={() => applySeriesEditWithScope('following')}
-                className="w-full px-3 py-2 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-800 font-semibold text-left border border-slate-200 transition-colors cursor-pointer"
+                onClick={() => applySeriesActionWithScope('following')}
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 hover:bg-blue-600 text-slate-800 hover:text-white font-semibold text-left border border-slate-200 hover:border-blue-600 transition-colors cursor-pointer"
               >
-                Tutti quelli successivi
+                Tutti gli eventi futuri
               </button>
               <button
                 type="button"
                 data-testid="series-edit-all-btn"
-                onClick={() => applySeriesEditWithScope('all')}
-                className="w-full px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-left shadow-xs transition-colors cursor-pointer"
+                onClick={() => applySeriesActionWithScope('all')}
+                className="w-full px-3 py-2 rounded-lg bg-slate-100 hover:bg-blue-600 text-slate-800 hover:text-white font-semibold text-left border border-slate-200 hover:border-blue-600 transition-colors cursor-pointer"
               >
-                Tutti
+                Tutti gli eventi della ripetizione
               </button>
             </div>
             <div className="pt-1 flex justify-end">
               <button
                 type="button"
-                onClick={() => setPendingSeriesEdit(null)}
+                onClick={() => setPendingSeriesAction(null)}
                 className="px-3 py-1 text-slate-500 hover:text-slate-700 text-xs font-medium cursor-pointer"
               >
                 Annulla
@@ -2337,14 +2549,23 @@ export const UnifiedCalendarView: React.FC<UnifiedCalendarViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="min-w-0">
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
-                  <input
-                    type="text"
-                    placeholder="gg-mm-aa, HH:mm"
-                    value={editTodoDueDate}
-                    onChange={(e) => setEditTodoDueDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
-                  />
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg/mm/aa)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="13/04/26"
+                      value={editTodoDueDate}
+                      onChange={(e) => applyItalianSlashDateInputWithCaret(e.currentTarget, editTodoDueDate, setEditTodoDueDate)}
+                      className="w-full min-w-0 border border-slate-300 rounded px-2 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                    <input
+                      type="time"
+                      aria-label="Ora scadenza"
+                      value={editTodoDueTime}
+                      onChange={(e) => setEditTodoDueTime(e.target.value)}
+                      className="w-20 shrink-0 border border-slate-300 rounded px-1.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Priorità</label>

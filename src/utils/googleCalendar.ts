@@ -20,6 +20,55 @@ declare global {
   }
 }
 
+export class GoogleAuthError extends Error {
+  status: number;
+  constructor(message: string, status = 401) {
+    super(message);
+    this.name = 'GoogleAuthError';
+    this.status = status;
+  }
+}
+
+export function isGoogleAuthError(err: any): boolean {
+  if (!err) return false;
+  if (err instanceof GoogleAuthError || err?.name === 'GoogleAuthError') return true;
+  if (err?.status === 401 || err?.status === 403) return true;
+  const msg = String(err?.message || err).toLowerCase();
+  return (
+    msg.includes('401') ||
+    msg.includes('invalid authentication credentials') ||
+    msg.includes('invalid credentials') ||
+    msg.includes('unauthenticated') ||
+    msg.includes('scadut') ||
+    msg.includes('expired') ||
+    msg.includes('login_required') ||
+    msg.includes('interaction_required') ||
+    msg.includes('consent_required')
+  );
+}
+
+export function getLinkedGoogleEventId(
+  eventOrId: Pick<CalendarEvent, 'id' | 'googleEventId'> | string | null | undefined
+): string | null {
+  if (!eventOrId) return null;
+  if (typeof eventOrId === 'string') {
+    return eventOrId.startsWith('gcal-') ? eventOrId.slice(5) || null : null;
+  }
+  if (eventOrId.googleEventId) {
+    return String(eventOrId.googleEventId);
+  }
+  return eventOrId.id?.startsWith('gcal-') ? eventOrId.id.slice(5) || null : null;
+}
+
+async function throwGoogleApiError(res: Response, fallbackPrefix: string): Promise<never> {
+  const errorBody = await res.json().catch(() => ({}));
+  const msg = errorBody.error?.message || `${fallbackPrefix} (${res.status})`;
+  if (res.status === 401 || res.status === 403) {
+    throw new GoogleAuthError(msg, res.status);
+  }
+  throw new Error(msg);
+}
+
 export function getGoogleClientId(): string {
   const envObj = (import.meta as any).env || {};
   return (envObj.VITE_GOOGLE_CLIENT_ID || '').trim();
@@ -139,21 +188,45 @@ export async function connectGoogleCalendar(options?: ConnectGoogleOptions): Pro
       clientId
     )}&response_type=token&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scope}&prompt=${promptParam}${hintParam}`;
 
-    const responseUrl = await new Promise<string>((resolve, reject) => {
-      identityApi.launchWebAuthFlow(
-        { url: authUrl, interactive: !options?.silent },
-        (redirectUrl: string | undefined) => {
-          if (typeof chrome !== 'undefined' && chrome.runtime?.lastError) {
-            const err = chrome.runtime.lastError.message || 'Accesso annullato o non riuscito';
-            return reject(new Error(`${err} (Redirect URI: ${redirectUri})`));
+    const browserIdentity = (globalThis as any).browser?.identity;
+    const isPromiseIdentity = Boolean(browserIdentity && browserIdentity === identityApi);
+
+    const responseUrl = isPromiseIdentity
+      ? await identityApi.launchWebAuthFlow({ url: authUrl, interactive: !options?.silent })
+      : await new Promise<string>((resolve, reject) => {
+          let settled = false;
+          const finish = (redirectUrl: string | undefined) => {
+            if (settled) return;
+            settled = true;
+            if (typeof chrome !== 'undefined' && chrome.runtime?.lastError) {
+              const err = chrome.runtime.lastError.message || 'Accesso annullato o non riuscito';
+              return reject(new Error(`${err} (Redirect URI: ${redirectUri})`));
+            }
+            if (!redirectUrl) {
+              return reject(new Error(`Nessun URL di ritorno ricevuto da Google (Redirect URI: ${redirectUri})`));
+            }
+            resolve(redirectUrl);
+          };
+
+          try {
+            const maybePromise = identityApi.launchWebAuthFlow(
+              { url: authUrl, interactive: !options?.silent },
+              finish
+            );
+            if (maybePromise && typeof (maybePromise as Promise<string>).then === 'function') {
+              (maybePromise as Promise<string>).then(finish, (err: any) => {
+                if (settled) return;
+                settled = true;
+                reject(new Error(`${err?.message || 'Accesso annullato o non riuscito'} (Redirect URI: ${redirectUri})`));
+              });
+            }
+          } catch (err: any) {
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
           }
-          if (!redirectUrl) {
-            return reject(new Error(`Nessun URL di ritorno ricevuto da Google (Redirect URI: ${redirectUri})`));
-          }
-          resolve(redirectUrl);
-        }
-      );
-    });
+        });
 
     let accessToken: string | null = null;
     try {
@@ -257,27 +330,17 @@ export async function connectGoogleCalendar(options?: ConnectGoogleOptions): Pro
   });
 }
 
-/**
- * Creates an event in the user's primary Google Calendar
- */
-export async function syncEventToGoogleCalendar(
-  event: Omit<CalendarEvent, 'id' | 'source'>,
-  accessToken: string
-): Promise<{ success: boolean; googleEventId?: string; htmlLink?: string }> {
-  if (!accessToken) {
-    throw new Error('Access token mancante per Google Calendar');
-  }
-
+function buildGoogleEventPayload(event: Omit<CalendarEvent, 'id' | 'source'>) {
   const startTime = event.start ? new Date(event.start) : new Date();
   const endTime = event.end
     ? new Date(event.end)
     : new Date(startTime.getTime() + 2 * 60 * 60 * 1000); // 2 hours default
 
-  const payload = {
+  return {
     summary: event.title,
     description: [
       event.description || '',
-      event.course ? `Corso/Insegnamento: ${event.course}` : '',
+      event.course && event.course !== 'Google Calendar' ? `Corso/Insegnamento: ${event.course}` : '',
       `Categoria: ${event.category || 'Generale'}`,
       `[Sincronizzato automaticamente da UniHub]`
     ]
@@ -291,6 +354,20 @@ export async function syncEventToGoogleCalendar(
       dateTime: endTime.toISOString()
     }
   };
+}
+
+/**
+ * Creates an event in the user's primary Google Calendar
+ */
+export async function syncEventToGoogleCalendar(
+  event: Omit<CalendarEvent, 'id' | 'source'>,
+  accessToken: string
+): Promise<{ success: boolean; googleEventId?: string; htmlLink?: string }> {
+  if (!accessToken) {
+    throw new Error('Access token mancante per Google Calendar');
+  }
+
+  const payload = buildGoogleEventPayload(event);
 
   console.log('[Google Calendar API] 📅 Inserimento evento:', payload.summary);
 
@@ -304,9 +381,8 @@ export async function syncEventToGoogleCalendar(
   });
 
   if (!res.ok) {
-    const errorBody = await res.json().catch(() => ({}));
-    console.error('[Google Calendar API] ❌ Errore inserimento evento:', res.status, errorBody);
-    throw new Error(errorBody.error?.message || `Errore Google Calendar (${res.status} ${res.statusText})`);
+    console.error('[Google Calendar API] ❌ Errore inserimento evento:', res.status, res.statusText);
+    await throwGoogleApiError(res, `Errore Google Calendar (${res.status} ${res.statusText})`);
   }
 
   const data = await res.json();
@@ -317,6 +393,59 @@ export async function syncEventToGoogleCalendar(
     googleEventId: data.id,
     htmlLink: data.htmlLink
   };
+}
+
+/**
+ * Updates an existing Google Calendar event in-place via PATCH (without creating duplicates)
+ */
+export async function updateGoogleCalendarEvent(
+  event: CalendarEvent,
+  accessToken: string
+): Promise<boolean> {
+  const googleEventId = getLinkedGoogleEventId(event);
+  if (!accessToken || !googleEventId) return false;
+
+  const payload = buildGoogleEventPayload(event);
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(googleEventId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    }
+  );
+  if (!res.ok) {
+    await throwGoogleApiError(res, 'Errore aggiornamento Google Calendar');
+  }
+  return true;
+}
+
+/**
+ * Deletes a Google Calendar event via DELETE
+ */
+export async function deleteGoogleCalendarEvent(
+  eventOrId: CalendarEvent | string,
+  accessToken: string
+): Promise<boolean> {
+  const googleEventId = getLinkedGoogleEventId(eventOrId);
+  if (!accessToken || !googleEventId) return false;
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(googleEventId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${accessToken}`
+      }
+    }
+  );
+  if (!res.ok && res.status !== 404 && res.status !== 410) {
+    await throwGoogleApiError(res, 'Errore eliminazione Google Calendar');
+  }
+  return true;
 }
 
 /**
@@ -349,9 +478,8 @@ export async function fetchGoogleCalendarEvents(
   });
 
   if (!res.ok) {
-    const errorBody = await res.json().catch(() => ({}));
-    console.error('[Google Calendar API] ❌ Errore lettura eventi:', res.status, errorBody);
-    throw new Error(errorBody.error?.message || `Errore lettura Google Calendar (${res.status})`);
+    console.error('[Google Calendar API] ❌ Errore lettura eventi:', res.status, res.statusText);
+    await throwGoogleApiError(res, 'Errore lettura Google Calendar');
   }
 
   const data = await res.json();
@@ -386,6 +514,7 @@ export async function fetchGoogleCalendarEvents(
 
       return {
         id: `gcal-${item.id}`,
+        googleEventId: item.id,
         title: summary,
         course: 'Google Calendar',
         start: startIso,
@@ -393,9 +522,74 @@ export async function fetchGoogleCalendarEvents(
         location: item.location || '',
         category,
         description: desc,
-        source: 'google' as const
+        source: 'google' as const,
+        syncToGoogle: true
       };
     });
 
   return mappedEvents;
+}
+
+let inFlightGoogleAuthPromise: Promise<GoogleAuthResult> | null = null;
+
+async function refreshGoogleAccessToken(
+  loginHint?: string,
+  interactiveFallback = false
+): Promise<GoogleAuthResult> {
+  if (inFlightGoogleAuthPromise) {
+    return inFlightGoogleAuthPromise;
+  }
+  inFlightGoogleAuthPromise = (async () => {
+    try {
+      return await connectGoogleCalendar({ silent: true, loginHint });
+    } catch (silentErr) {
+      if (!interactiveFallback) {
+        throw silentErr;
+      }
+      return await connectGoogleCalendar({ loginHint });
+    }
+  })().finally(() => {
+    inFlightGoogleAuthPromise = null;
+  });
+
+  return inFlightGoogleAuthPromise;
+}
+
+export interface GoogleTokenRefreshOptions<T> {
+  accessToken?: string | null;
+  googleConnected?: boolean;
+  loginHint?: string;
+  interactiveFallback?: boolean;
+  onTokenRefreshed?: (auth: GoogleAuthResult) => void;
+  operation: (token: string) => Promise<T>;
+}
+
+/**
+ * Esegue un'operazione sulle API Google Calendar tentando con il token corrente
+ * e rinnovandolo automaticamente (prima in silenzio, poi interattivamente se richiesto)
+ * in caso di token mancante o scaduto (HTTP 401/403).
+ */
+export async function runWithGoogleTokenRefresh<T>({
+  accessToken,
+  googleConnected,
+  loginHint,
+  interactiveFallback = false,
+  onTokenRefreshed,
+  operation
+}: GoogleTokenRefreshOptions<T>): Promise<T> {
+  if (accessToken) {
+    try {
+      return await operation(accessToken);
+    } catch (err) {
+      if (!isGoogleAuthError(err) || (!googleConnected && !interactiveFallback)) {
+        throw err;
+      }
+    }
+  } else if (!googleConnected && !interactiveFallback) {
+    throw new GoogleAuthError('Sessione Google non attiva o scaduta', 401);
+  }
+
+  const freshAuth = await refreshGoogleAccessToken(loginHint, interactiveFallback);
+  onTokenRefreshed?.(freshAuth);
+  return await operation(freshAuth.accessToken);
 }

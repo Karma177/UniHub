@@ -1,19 +1,50 @@
 import React, { useState } from 'react';
-import { Sparkles, Calendar, Check, X, ChevronDown, Plus, AlertTriangle } from 'lucide-react';
-import { CalendarEvent } from '../../types';
-import { formatRelativeAcademicTime, formatIsoToItalianDateTime, parseItalianDateTimeInput } from '../../utils/timeUtils';
+import { Sparkles, Calendar, Check, X, ChevronDown, Plus, AlertTriangle, Repeat } from 'lucide-react';
+import { AiDetectedEvent, AiDetectedRecurrence, CalendarEvent, EventCategory } from '../../types';
+import {
+  formatRelativeAcademicTime,
+  formatIsoToItalianDateTime,
+  parseItalianDateTimeInput,
+  formatItalianSlashDate,
+  autoFormatItalianDateSlashInput,
+  parseItalianDateToYyyyMmDd
+} from '../../utils/timeUtils';
+import {
+  ITALIAN_WEEKDAY_OPTIONS,
+  RecurrenceFrequency,
+  formatRecurrenceSummaryLabel,
+  getDefaultUntilDate,
+  formatYyyyMmDd
+} from '../../utils/recurrenceUtils';
 
 interface AiScanReviewModalProps {
-  events: Omit<CalendarEvent, 'id' | 'source'>[];
+  events: AiDetectedEvent[];
   summary: string;
   engineUsed: 'gemini' | 'heuristic_parser';
   existingEvents?: CalendarEvent[];
-  onConfirmEvents: (eventsToAdd: Omit<CalendarEvent, 'id' | 'source'>[], syncToGoogle: boolean) => void;
-  onImportSingleEvent?: (eventToAdd: Omit<CalendarEvent, 'id' | 'source'>, syncToGoogle: boolean) => void;
+  onConfirmEvents: (eventsToAdd: AiDetectedEvent[], syncToGoogle: boolean) => void;
+  onImportSingleEvent?: (eventToAdd: AiDetectedEvent, syncToGoogle: boolean) => void;
   onClose: () => void;
   isGoogleConnected: boolean;
   referenceDate?: Date;
 }
+
+const EVENT_CATEGORY_LABELS: Record<EventCategory, string> = {
+  lezione: 'Lezione',
+  ricevimento: 'Ricevimento',
+  prova_itinere: 'Prova in itinere',
+  esame: 'Esame',
+  scadenza_admin: 'Scadenza Admin',
+  altro: 'Altro'
+};
+
+const RECURRENCE_FREQUENCY_OPTIONS: Array<{ value: RecurrenceFrequency; label: string }> = [
+  { value: 'once', label: 'Una volta' },
+  { value: 'daily', label: 'Ogni giorno' },
+  { value: 'weekly', label: 'Ogni settimana' },
+  { value: 'monthly', label: 'Ogni mese' },
+  { value: 'custom', label: 'Personalizzato' }
+];
 
 function formatDateTimeLocal(iso?: string | null): string {
   if (!iso) return '';
@@ -40,7 +71,7 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
   const refNow = referenceDate ?? new Date();
 
   // Clean initial events: sanitize hallucinated default dates (e.g. 2026-01-01 when text had no date)
-  const [editableEvents, setEditableEvents] = useState<Omit<CalendarEvent, 'id' | 'source'>[]>(() => {
+  const [editableEvents, setEditableEvents] = useState<AiDetectedEvent[]>(() => {
     return events.map(e => {
       let start = e.start;
       let end = e.end;
@@ -73,7 +104,7 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
   const [rawDateInputs, setRawDateInputs] = useState<{ [key: string]: string }>({});
 
   // Duplicate detection against existing calendar events
-  const isDuplicate = (evt: Omit<CalendarEvent, 'id' | 'source'>): boolean => {
+  const isDuplicate = (evt: AiDetectedEvent): boolean => {
     if (!existingEvents || existingEvents.length === 0) return false;
     const normTitle = evt.title.trim().toLowerCase();
     return existingEvents.some(ex => {
@@ -89,7 +120,7 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
   };
 
   // Past event check (only if valid date exists)
-  const isPastEvent = (evt: Omit<CalendarEvent, 'id' | 'source'>): boolean => {
+  const isPastEvent = (evt: AiDetectedEvent): boolean => {
     if (!evt.start) return false;
     const t = new Date(evt.start).getTime();
     return !isNaN(t) && t < refNow.getTime();
@@ -234,16 +265,22 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
 
   const countActiveSelected = selectedIndices.size;
 
-  const renderEventCard = (evt: Omit<CalendarEvent, 'id' | 'source'>, idx: number, isPast: boolean = false) => {
+  const renderEventCard = (evt: AiDetectedEvent, idx: number, isPast: boolean = false) => {
     const isDetailsOpen = !!expandedDetails[idx];
     const isSelected = selectedIndices.has(idx);
     const isImported = importedIndices.has(idx);
     const isDup = isDuplicate(evt);
     const hasDate = !!evt.start;
     const isHighlighted = highlightedDateIndex === idx;
+    const recSummary = formatRecurrenceSummaryLabel(evt.recurrence);
+    const activeFrequency: RecurrenceFrequency = evt.recurrence?.frequency || 'once';
 
     // Relative countdown is computed ONLY if date is present
     const relativeTime = hasDate ? formatRelativeAcademicTime(evt.start, refNow) : null;
+
+    const handleRecurrenceChange = (nextRec: AiDetectedRecurrence | undefined) => {
+      handleFieldChange(idx, 'recurrence', nextRec);
+    };
 
     return (
       <div
@@ -252,7 +289,7 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
           isHighlighted ? 'border-amber-400 ring-2 ring-amber-200' : 'border-slate-200'
         } ${isPast ? 'opacity-75' : ''}`}
       >
-        {/* Event Header: Checkbox + Relative Countdown Badge / Placeholder + Category */}
+        {/* Event Header: Checkbox + Category + Recurrence Badge + Relative Countdown */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
             <input
@@ -264,8 +301,17 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
               className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
             />
             <span className="text-xs font-bold uppercase tracking-wider text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
-              {evt.category.replace('_', ' ')}
+              {EVENT_CATEGORY_LABELS[evt.category] || evt.category.replace('_', ' ')}
             </span>
+            {recSummary && (
+              <span
+                data-testid={`ai-recurrence-badge-${idx}`}
+                className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200"
+              >
+                <Repeat size={10} aria-hidden="true" />
+                <span>{recSummary}</span>
+              </span>
+            )}
             {isDup && (
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
                 Già nel calendario
@@ -414,6 +460,128 @@ export const AiScanReviewModal: React.FC<AiScanReviewModalProps> = ({
                     className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Tipo Evento
+                </label>
+                <select
+                  value={evt.category}
+                  onChange={(e) => handleFieldChange(idx, 'category', e.target.value as EventCategory)}
+                  aria-label="Tipo Evento"
+                  className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                >
+                  {(Object.keys(EVENT_CATEGORY_LABELS) as EventCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {EVENT_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Ripetizione */}
+              <div className="bg-white border border-slate-200 rounded-lg p-2.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-700">
+                  <Repeat size={12} className="text-blue-600" aria-hidden="true" />
+                  <span>Ripetizione</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {RECURRENCE_FREQUENCY_OPTIONS.map((opt) => {
+                    const isActive = activeFrequency === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          if (opt.value === 'once') {
+                            handleRecurrenceChange(undefined);
+                            return;
+                          }
+                          const baseStartYmd = evt.start ? formatYyyyMmDd(new Date(evt.start)) : formatYyyyMmDd(refNow);
+                          const baseDay = evt.start ? new Date(evt.start).getDay() : refNow.getDay();
+                          handleRecurrenceChange({
+                            frequency: opt.value,
+                            weekdays:
+                              opt.value === 'custom'
+                                ? (evt.recurrence?.weekdays?.length ? evt.recurrence.weekdays : [baseDay])
+                                : evt.recurrence?.weekdays,
+                            untilDate: evt.recurrence?.untilDate || getDefaultUntilDate(baseStartYmd, opt.value)
+                          });
+                        }}
+                        className={`px-2 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeFrequency === 'custom' && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {ITALIAN_WEEKDAY_OPTIONS.map((dayOpt) => {
+                      const currentDays = evt.recurrence?.weekdays || [];
+                      const selected = currentDays.includes(dayOpt.value);
+                      return (
+                        <button
+                          key={dayOpt.value}
+                          type="button"
+                          onClick={() => {
+                            const nextDays = selected
+                              ? currentDays.filter((d) => d !== dayOpt.value)
+                              : [...currentDays, dayOpt.value];
+                            handleRecurrenceChange({
+                              ...evt.recurrence,
+                              frequency: 'custom',
+                              weekdays: nextDays.length > 0 ? nextDays : [dayOpt.value]
+                            });
+                          }}
+                          className={`px-2 py-0.5 text-[11px] font-semibold rounded border cursor-pointer ${
+                            selected
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          {dayOpt.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {activeFrequency !== 'once' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-[11px] font-semibold text-slate-600 shrink-0">Fino a..</span>
+                    <input
+                      type="text"
+                      value={
+                        rawDateInputs[`until-${idx}`] ??
+                        (evt.recurrence?.untilDate ? formatItalianSlashDate(`${evt.recurrence.untilDate}T12:00:00`) : '')
+                      }
+                      onChange={(e) => {
+                        const prevVal =
+                          rawDateInputs[`until-${idx}`] ??
+                          (evt.recurrence?.untilDate ? formatItalianSlashDate(`${evt.recurrence.untilDate}T12:00:00`) : '');
+                        const formatted = autoFormatItalianDateSlashInput(e.target.value, prevVal);
+                        setRawDateInputs((prev) => ({ ...prev, [`until-${idx}`]: formatted }));
+                        const parsedYmd = parseItalianDateToYyyyMmDd(formatted);
+                        if (parsedYmd) {
+                          handleRecurrenceChange({
+                            ...evt.recurrence,
+                            frequency: activeFrequency,
+                            untilDate: parsedYmd
+                          });
+                        }
+                      }}
+                      placeholder="gg/mm/aa"
+                      className="flex-1 bg-white border border-slate-300 rounded-md px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                )}
               </div>
 
               <div>

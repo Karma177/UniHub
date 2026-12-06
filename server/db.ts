@@ -19,74 +19,33 @@ export interface DbUser {
 export interface DbUserPreferences {
   user_id: string;
   layout_mode: 'sidebar' | 'floating' | 'popup';
-  gemini_api_key: string | null;
-  pomodoro_settings?: string | null;
   updated_at: string;
 }
 
-export interface DbPomodoroTask {
-  id: string;
+export interface DbUserE2eeKeys {
   user_id: string;
-  title: string;
-  linked_todo_id: string | null;
-  completed_pomos: number;
-  target_pomos: number;
-  completed: number;
+  e2ee_enabled: number;
+  kdf_salt: string;
+  kdf_iterations: number;
+  wrapped_dek_password: string | null;
+  wrapped_dek_recovery: string;
+  recovery_proof_hash: string | null;
+  encrypted_vault: string | null;
   updated_at: string;
 }
 
-export interface DbUserAuthTokens {
+export interface DbUserPasskey {
+  credential_id: string;
   user_id: string;
-  google_connected: number;
-  google_account_email: string | null;
-  google_access_token: string | null;
-  teams_connected: number;
-  teams_ics_url: string | null;
-  ics_feeds_json: string;
-  unipi_agenda_connected: number;
-  updated_at: string;
-}
-
-export interface DbCalendarEvent {
-  id: string;
-  user_id: string;
-  title: string;
-  course?: string | null;
-  start_date: string | null;
-  end_date: string | null;
-  category: string;
-  source: string;
-  source_id: string | null;
-  location: string | null;
-  description: string | null;
-  all_day: number;
-  synced_with_google: number;
+  public_key_spki: string;
+  alg: number;
+  transports_json: string;
+  prf_enabled: number;
+  wrapped_dek_passkey: string | null;
+  label: string | null;
+  counter: number;
   created_at: string;
-  updated_at: string;
-}
-
-export interface DbTodoItem {
-  id: string;
-  user_id: string;
-  title: string;
-  category: string;
-  due_date: string | null;
-  priority: 'bassa' | 'media' | 'alta';
-  completed: number;
-  course: string | null;
-  description: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface DbClipboardSnippet {
-  id: string;
-  user_id: string;
-  title: string;
-  text: string;
-  category: string;
-  source_url: string | null;
-  copied_at: string;
+  last_used_at: string | null;
 }
 
 export class DatabaseManager {
@@ -106,23 +65,35 @@ export class DatabaseManager {
 
   private initSchema() {
     const schemaPath = path.resolve(__dirname, 'schema.sql');
-    if (fs.existsSync(schemaPath)) {
-      const sql = fs.readFileSync(schemaPath, 'utf-8');
-      this.db.exec(sql);
-      // Migrazione sicura per database esistenti privi di course / recurrence_group_id in calendar_events
-      const cols = this.db.prepare('PRAGMA table_info(calendar_events)').all() as Array<{ name: string }>;
-      if (!cols.some(c => c.name === 'course')) {
-        this.db.exec('ALTER TABLE calendar_events ADD COLUMN course TEXT');
-      }
-      if (!cols.some(c => c.name === 'recurrence_group_id')) {
-        this.db.exec('ALTER TABLE calendar_events ADD COLUMN recurrence_group_id TEXT');
-      }
-      const prefCols = this.db.prepare('PRAGMA table_info(user_preferences)').all() as Array<{ name: string }>;
-      if (!prefCols.some(c => c.name === 'pomodoro_settings')) {
-        this.db.exec('ALTER TABLE user_preferences ADD COLUMN pomodoro_settings TEXT');
-      }
-    } else {
+    if (!fs.existsSync(schemaPath)) {
       throw new Error(`Schema file non trovato in: ${schemaPath}`);
+    }
+
+    const sql = fs.readFileSync(schemaPath, 'utf-8');
+    this.db.exec(sql);
+
+    // Elimina definitivamente eventuali tabelle/colonne in chiaro residue da versioni precedenti
+    this.db.exec(`
+      DROP TABLE IF EXISTS calendar_events;
+      DROP TABLE IF EXISTS todo_items;
+      DROP TABLE IF EXISTS clipboard_snippets;
+      DROP TABLE IF EXISTS pomodoro_tasks;
+      DROP TABLE IF EXISTS user_auth_tokens;
+    `);
+
+    const prefCols = this.db.prepare('PRAGMA table_info(user_preferences)').all() as Array<{ name: string }>;
+    if (prefCols.some(c => c.name === 'gemini_api_key' || c.name === 'pomodoro_settings')) {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS user_preferences_new (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          layout_mode TEXT NOT NULL DEFAULT 'sidebar' CHECK(layout_mode IN ('sidebar', 'floating', 'popup')),
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO user_preferences_new (user_id, layout_mode, updated_at)
+        SELECT user_id, layout_mode, updated_at FROM user_preferences;
+        DROP TABLE user_preferences;
+        ALTER TABLE user_preferences_new RENAME TO user_preferences;
+      `);
     }
   }
 
@@ -130,21 +101,14 @@ export class DatabaseManager {
 
   createUser(user: { id: string; username?: string | null; password_hash?: string | null; email?: string | null; google_sub?: string | null }): DbUser {
     const now = new Date().toISOString();
-    const stmt = this.db.prepare(`
+    this.db.prepare(`
       INSERT INTO users (id, username, password_hash, email, google_sub, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(user.id, user.username || null, user.password_hash || null, user.email || null, user.google_sub || null, now, now);
-
-    // Inizializza preferenze e token di default
-    this.db.prepare(`
-      INSERT INTO user_preferences (user_id, layout_mode, gemini_api_key, updated_at)
-      VALUES (?, 'sidebar', NULL, ?)
-    `).run(user.id, now);
+    `).run(user.id, user.username || null, user.password_hash || null, user.email || null, user.google_sub || null, now, now);
 
     this.db.prepare(`
-      INSERT INTO user_auth_tokens (user_id, google_connected, google_account_email, google_access_token, teams_connected, teams_ics_url, ics_feeds_json, unipi_agenda_connected, updated_at)
-      VALUES (?, 0, NULL, NULL, 0, NULL, '[]', 0, ?)
+      INSERT INTO user_preferences (user_id, layout_mode, updated_at)
+      VALUES (?, 'sidebar', ?)
     `).run(user.id, now);
 
     return this.getUserById(user.id)!;
@@ -170,7 +134,7 @@ export class DatabaseManager {
     return (stmt.all(googleSub)[0] as unknown as DbUser) || null;
   }
 
-  /** Restituisce tutti gli utenti distinti già associati a googleSub o email (in users o user_auth_tokens). */
+  /** Restituisce tutti gli utenti distinti associati a googleSub o email nella tabella users. */
   findUsersMatchingGoogle(params: { googleSub?: string | null; email?: string | null }): DbUser[] {
     const map = new Map<string, DbUser>();
     if (params.googleSub) {
@@ -180,15 +144,6 @@ export class DatabaseManager {
     if (params.email) {
       const byEmail = this.getUserByEmail(params.email);
       if (byEmail) map.set(byEmail.id, byEmail);
-
-      const linkedUsers = this.db.prepare(`
-        SELECT u.* FROM users u
-        JOIN user_auth_tokens t ON t.user_id = u.id
-        WHERE t.google_connected = 1 AND LOWER(t.google_account_email) = LOWER(?)
-      `).all(params.email) as unknown as DbUser[];
-      for (const u of linkedUsers) {
-        map.set(u.id, u);
-      }
     }
     return Array.from(map.values());
   }
@@ -199,13 +154,7 @@ export class DatabaseManager {
     return matches.find(u => u.id !== userId) || null;
   }
 
-  /** Cerca un utente sia per email di registrazione sia per email Google Calendar già collegata nei token. */
-  getUserByLinkedGoogleEmail(email: string): DbUser | null {
-    const matches = this.findUsersMatchingGoogle({ email });
-    return matches[0] || null;
-  }
-
-  /** Associa google_sub all'utente esistente solo se non ci sono conflitti. */
+  /** Associa google_sub / email all'utente esistente solo se non ci sono conflitti. */
   linkGoogleAccountToUser(userId: string, params: { googleSub?: string | null; email?: string | null }): DbUser | null {
     const user = this.getUserById(userId);
     if (!user) return null;
@@ -223,18 +172,12 @@ export class DatabaseManager {
     return this.getUserById(userId);
   }
 
-  /** Scollega l'account Google dai token e, se l'utente ha una password locale, libera anche google_sub. */
+  /** Scollega google_sub se l'utente ha una password locale. */
   unlinkGoogleAccountFromUser(userId: string): DbUser | null {
     const user = this.getUserById(userId);
     if (!user) return null;
 
     const now = new Date().toISOString();
-    this.upsertAuthTokens(userId, {
-      google_connected: 0,
-      google_account_email: null,
-      google_access_token: null
-    });
-
     if (user.password_hash && user.google_sub) {
       this.db.prepare('UPDATE users SET google_sub = NULL, updated_at = ? WHERE id = ?').run(now, userId);
     }
@@ -264,356 +207,77 @@ export class DatabaseManager {
     this.db.prepare('DELETE FROM user_sessions WHERE token = ?').run(token);
   }
 
-  // --- Preferences & Auth Tokens ---
+  // --- Preferences (solo layout_mode non sensibile) ---
 
   getPreferences(userId: string): DbUserPreferences | null {
     const stmt = this.db.prepare('SELECT * FROM user_preferences WHERE user_id = ?');
     return (stmt.all(userId)[0] as unknown as DbUserPreferences) || null;
   }
 
-  upsertPreferences(userId: string, prefs: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null; pomodoro_settings?: string | null }): DbUserPreferences {
+  upsertPreferences(userId: string, prefs: { layout_mode?: 'sidebar' | 'floating' | 'popup' }): DbUserPreferences {
     const now = new Date().toISOString();
     const current = this.getPreferences(userId);
     const layoutMode = prefs.layout_mode !== undefined ? prefs.layout_mode : (current?.layout_mode || 'sidebar');
-    const apiKey = prefs.gemini_api_key !== undefined ? prefs.gemini_api_key : (current?.gemini_api_key || null);
-    const pomodoroSettingsJson =
-      prefs.pomodoro_settings !== undefined
-        ? prefs.pomodoro_settings
-        : (current?.pomodoro_settings ?? null);
 
     this.db.prepare(`
-      INSERT INTO user_preferences (user_id, layout_mode, gemini_api_key, pomodoro_settings, updated_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO user_preferences (user_id, layout_mode, updated_at)
+      VALUES (?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         layout_mode = excluded.layout_mode,
-        gemini_api_key = excluded.gemini_api_key,
-        pomodoro_settings = excluded.pomodoro_settings,
         updated_at = excluded.updated_at
-    `).run(userId, layoutMode, apiKey, pomodoroSettingsJson, now);
+    `).run(userId, layoutMode, now);
 
     return this.getPreferences(userId)!;
   }
 
-  getAuthTokens(userId: string): DbUserAuthTokens | null {
-    const stmt = this.db.prepare('SELECT * FROM user_auth_tokens WHERE user_id = ?');
-    return (stmt.all(userId)[0] as unknown as DbUserAuthTokens) || null;
-  }
-
-  upsertAuthTokens(userId: string, tokens: Partial<Omit<DbUserAuthTokens, 'user_id' | 'updated_at'>>): DbUserAuthTokens {
-    const now = new Date().toISOString();
-    const current = this.getAuthTokens(userId);
-
-    const googleConnected = tokens.google_connected !== undefined ? (tokens.google_connected ? 1 : 0) : (current?.google_connected ?? 0);
-    const googleEmail = tokens.google_account_email !== undefined ? tokens.google_account_email : (current?.google_account_email ?? null);
-    const googleToken = tokens.google_access_token !== undefined ? tokens.google_access_token : (current?.google_access_token ?? null);
-    const teamsConnected = tokens.teams_connected !== undefined ? (tokens.teams_connected ? 1 : 0) : (current?.teams_connected ?? 0);
-    const teamsIcsUrl = tokens.teams_ics_url !== undefined ? tokens.teams_ics_url : (current?.teams_ics_url ?? null);
-    const icsFeedsJson = tokens.ics_feeds_json !== undefined ? tokens.ics_feeds_json : (current?.ics_feeds_json ?? '[]');
-    const unipiConnected = tokens.unipi_agenda_connected !== undefined ? (tokens.unipi_agenda_connected ? 1 : 0) : (current?.unipi_agenda_connected ?? 0);
-
-    this.db.prepare(`
-      INSERT INTO user_auth_tokens (user_id, google_connected, google_account_email, google_access_token, teams_connected, teams_ics_url, ics_feeds_json, unipi_agenda_connected, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET
-        google_connected = excluded.google_connected,
-        google_account_email = excluded.google_account_email,
-        google_access_token = excluded.google_access_token,
-        teams_connected = excluded.teams_connected,
-        teams_ics_url = excluded.teams_ics_url,
-        ics_feeds_json = excluded.ics_feeds_json,
-        unipi_agenda_connected = excluded.unipi_agenda_connected,
-        updated_at = excluded.updated_at
-    `).run(userId, googleConnected, googleEmail, googleToken, teamsConnected, teamsIcsUrl, icsFeedsJson, unipiConnected, now);
-
-    return this.getAuthTokens(userId)!;
-  }
-
-  // --- Sync Entities (Events, Todos, Snippets) ---
+  // --- Zero-Knowledge E2EE Sync ---
 
   getSyncData(userId: string) {
     const preferences = this.getPreferences(userId);
-    const authTokens = this.getAuthTokens(userId);
-    const events = this.db.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY start_date ASC').all(userId) as unknown as DbCalendarEvent[];
-    const todos = this.db.prepare('SELECT * FROM todo_items WHERE user_id = ? ORDER BY created_at DESC').all(userId) as unknown as DbTodoItem[];
-    const snippets = this.db.prepare('SELECT * FROM clipboard_snippets WHERE user_id = ? ORDER BY copied_at DESC').all(userId) as unknown as DbClipboardSnippet[];
-    const pomodoroTasks = this.db.prepare('SELECT * FROM pomodoro_tasks WHERE user_id = ? ORDER BY updated_at ASC').all(userId) as unknown as DbPomodoroTask[];
-
-    let parsedPomodoroSettings: any = null;
-    if (preferences?.pomodoro_settings) {
-      try {
-        parsedPomodoroSettings = JSON.parse(preferences.pomodoro_settings);
-      } catch {
-        parsedPomodoroSettings = null;
-      }
-    }
+    const e2ee = this.getE2eeKeys(userId);
+    const passkeys = this.getUserPasskeys(userId);
 
     return {
       preferences,
-      pomodoroSettings: parsedPomodoroSettings,
-      authTokens: authTokens ? {
-        ...authTokens,
-        ics_feeds: JSON.parse(authTokens.ics_feeds_json || '[]')
-      } : null,
-      events: events.map(e => ({
-        id: e.id,
-        title: e.title,
-        course: (e as any).course || undefined,
-        start: e.start_date || null,
-        startDate: e.start_date || null,
-        end: e.end_date || undefined,
-        endDate: e.end_date || undefined,
-        category: e.category,
-        source: e.source,
-        sourceId: e.source_id || undefined,
-        location: e.location || undefined,
-        description: e.description || undefined,
-        allDay: Boolean(e.all_day),
-        syncToGoogle: Boolean(e.synced_with_google),
-        syncedWithGoogle: Boolean(e.synced_with_google),
-        recurrenceGroupId: (e as any).recurrence_group_id || undefined
-      })),
-      todos: todos.map(t => ({
-        id: t.id,
-        text: t.title,
-        title: t.title,
-        category: t.category,
-        dueDate: t.due_date || undefined,
-        priority: t.priority,
-        completed: Boolean(t.completed),
-        course: t.course || undefined,
-        description: t.description || undefined,
-        createdAt: t.created_at
-      })),
-      snippets: snippets.map(s => ({
-        id: s.id,
-        label: s.title,
-        title: s.title,
-        text: s.text,
-        category: s.category,
-        sourceUrl: s.source_url || undefined,
-        createdAt: s.copied_at,
-        copiedAt: s.copied_at
-      })),
-      pomodoroTasks: pomodoroTasks.map(p => ({
-        id: p.id,
-        title: p.title,
-        linkedTodoId: p.linked_todo_id || undefined,
-        completedPomos: Number(p.completed_pomos || 0),
-        targetPomos: Math.max(1, Number(p.target_pomos || 1)),
-        completed: Boolean(p.completed)
-      })),
+      e2ee: e2ee ? {
+        enabled: Boolean(e2ee.e2ee_enabled),
+        kdfSalt: e2ee.kdf_salt,
+        kdfIterations: e2ee.kdf_iterations,
+        wrappedDekPassword: e2ee.wrapped_dek_password,
+        wrappedDekRecovery: e2ee.wrapped_dek_recovery,
+        encryptedVault: e2ee.encrypted_vault,
+        passkeys: passkeys.map(p => ({
+          credentialId: p.credential_id,
+          label: p.label,
+          prfEnabled: Boolean(p.prf_enabled),
+          wrappedDekPasskey: p.wrapped_dek_passkey,
+          createdAt: p.created_at,
+          lastUsedAt: p.last_used_at
+        }))
+      } : { enabled: false, passkeys: [] },
       syncedAt: new Date().toISOString()
     };
   }
 
-  /** Rimuove dal DB i record dell'utente non più presenti nello snapshot inviato dal client. */
-  private deleteRemovedRows(table: 'calendar_events' | 'todo_items' | 'clipboard_snippets' | 'pomodoro_tasks', userId: string, keepIds: Set<string>): void {
-    const existing = this.db.prepare(`SELECT id FROM ${table} WHERE user_id = ?`).all(userId) as Array<{ id: string }>;
-    if (existing.length === 0) return;
-    const delStmt = this.db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND id = ?`);
-    for (const row of existing) {
-      if (!keepIds.has(row.id)) {
-        delStmt.run(userId, row.id);
-      }
-    }
-  }
-
   syncUserData(userId: string, data: {
-    preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup'; gemini_api_key?: string | null; pomodoro_settings?: string | null };
-    pomodoroSettings?: any;
-    authTokens?: Partial<Omit<DbUserAuthTokens, 'user_id' | 'updated_at'>>;
-    events?: Array<any>;
-    todos?: Array<any>;
-    snippets?: Array<any>;
-    pomodoroTasks?: Array<any>;
+    preferences?: { layout_mode?: 'sidebar' | 'floating' | 'popup' };
+    encryptedVault?: string | null;
   }) {
     const now = new Date().toISOString();
 
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      if (data.preferences || data.pomodoroSettings) {
-        const mergedPrefs = {
-          ...(data.preferences || {}),
-          ...(data.pomodoroSettings !== undefined
-            ? { pomodoro_settings: data.pomodoroSettings ? JSON.stringify(data.pomodoroSettings) : null }
-            : {})
-        };
-        this.upsertPreferences(userId, mergedPrefs);
+      if (data.preferences?.layout_mode) {
+        this.upsertPreferences(userId, { layout_mode: data.preferences.layout_mode });
       }
 
-      if (data.authTokens) {
-        this.upsertAuthTokens(userId, data.authTokens);
-      }
-
-      if (data.events && Array.isArray(data.events)) {
-        const upsertEvent = this.db.prepare(`
-          INSERT INTO calendar_events (id, user_id, title, course, start_date, end_date, category, source, source_id, location, description, all_day, synced_with_google, recurrence_group_id, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(user_id, id) DO UPDATE SET
-            title = excluded.title,
-            course = excluded.course,
-            start_date = excluded.start_date,
-            end_date = excluded.end_date,
-            category = excluded.category,
-            source = excluded.source,
-            source_id = excluded.source_id,
-            location = excluded.location,
-            description = excluded.description,
-            all_day = excluded.all_day,
-            synced_with_google = excluded.synced_with_google,
-            recurrence_group_id = excluded.recurrence_group_id,
-            updated_at = excluded.updated_at
-        `);
-        const keepEventIds = new Set<string>();
-        for (const ev of data.events) {
-          if (!ev) continue;
-          const evId = String(ev.id || ('ev_' + Math.random().toString(36).substring(2, 9)));
-          keepEventIds.add(evId);
-          const titleVal = String(ev.title || ev.text || 'Senza titolo');
-          const courseVal = ev.course || null;
-          const startVal = ev.start !== undefined ? ev.start : (ev.startDate !== undefined ? ev.startDate : (ev.start_date !== undefined ? ev.start_date : null));
-          const endVal = ev.end !== undefined ? ev.end : (ev.endDate !== undefined ? ev.endDate : (ev.end_date !== undefined ? ev.end_date : null));
-          const catVal = String(ev.category || 'altro');
-          const srcVal = String(ev.source || 'unihub');
-          const srcIdVal = ev.sourceId || ev.source_id || null;
-          const locVal = ev.location || null;
-          const descVal = ev.description || null;
-          const allDayVal = ev.allDay ? 1 : 0;
-          const syncGoogleVal = (ev.syncedWithGoogle || ev.syncToGoogle) ? 1 : 0;
-          const recGroupVal = ev.recurrenceGroupId || ev.recurrence_group_id || null;
-
-          upsertEvent.run(
-            evId,
-            userId,
-            titleVal,
-            courseVal,
-            startVal,
-            endVal,
-            catVal,
-            srcVal,
-            srcIdVal,
-            locVal,
-            descVal,
-            allDayVal,
-            syncGoogleVal,
-            recGroupVal,
-            now,
-            now
-          );
+      if (data.encryptedVault !== undefined) {
+        const e2eeKeys = this.getE2eeKeys(userId);
+        if (!e2eeKeys || !e2eeKeys.e2ee_enabled) {
+          throw new Error('E2EE non configurato per questo account.');
         }
-        this.deleteRemovedRows('calendar_events', userId, keepEventIds);
-      }
-
-      if (data.todos && Array.isArray(data.todos)) {
-        const upsertTodo = this.db.prepare(`
-          INSERT INTO todo_items (id, user_id, title, category, due_date, priority, completed, course, description, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(user_id, id) DO UPDATE SET
-            title = excluded.title,
-            category = excluded.category,
-            due_date = excluded.due_date,
-            priority = excluded.priority,
-            completed = excluded.completed,
-            course = excluded.course,
-            description = excluded.description,
-            updated_at = excluded.updated_at
-        `);
-        const keepTodoIds = new Set<string>();
-        for (const todo of data.todos) {
-          if (!todo) continue;
-          const todoId = String(todo.id || ('td_' + Math.random().toString(36).substring(2, 9)));
-          keepTodoIds.add(todoId);
-          const titleVal = String(todo.title || todo.text || 'Attività');
-          const catVal = String(todo.category || 'altro');
-          const dueVal = todo.dueDate || todo.due_date || null;
-          const prioVal = (todo.priority === 'alta' || todo.priority === 'media' || todo.priority === 'bassa')
-            ? todo.priority
-            : 'media';
-          const compVal = todo.completed ? 1 : 0;
-          const courseVal = todo.course || null;
-          const descVal = todo.description || null;
-
-          upsertTodo.run(
-            todoId,
-            userId,
-            titleVal,
-            catVal,
-            dueVal,
-            prioVal,
-            compVal,
-            courseVal,
-            descVal,
-            now,
-            now
-          );
-        }
-        this.deleteRemovedRows('todo_items', userId, keepTodoIds);
-      }
-
-      if (data.snippets && Array.isArray(data.snippets)) {
-        const upsertSnippet = this.db.prepare(`
-          INSERT INTO clipboard_snippets (id, user_id, title, text, category, source_url, copied_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(user_id, id) DO UPDATE SET
-            title = excluded.title,
-            text = excluded.text,
-            category = excluded.category,
-            source_url = excluded.source_url,
-            copied_at = excluded.copied_at
-        `);
-        const keepSnippetIds = new Set<string>();
-        for (const snip of data.snippets) {
-          if (!snip) continue;
-          const snipId = String(snip.id || ('sn_' + Math.random().toString(36).substring(2, 9)));
-          keepSnippetIds.add(snipId);
-          const titleVal = String(snip.title || snip.label || 'Appunto');
-          const textVal = String(snip.text || '');
-          const catVal = String(snip.category || 'Appunti');
-          const srcUrlVal = snip.sourceUrl || snip.source_url || null;
-          const copiedVal = snip.copiedAt || snip.createdAt || now;
-
-          upsertSnippet.run(
-            snipId,
-            userId,
-            titleVal,
-            textVal,
-            catVal,
-            srcUrlVal,
-            copiedVal
-          );
-        }
-        this.deleteRemovedRows('clipboard_snippets', userId, keepSnippetIds);
-      }
-
-      if (data.pomodoroTasks && Array.isArray(data.pomodoroTasks)) {
-        const upsertPomoTask = this.db.prepare(`
-          INSERT INTO pomodoro_tasks (id, user_id, title, linked_todo_id, completed_pomos, target_pomos, completed, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(user_id, id) DO UPDATE SET
-            title = excluded.title,
-            linked_todo_id = excluded.linked_todo_id,
-            completed_pomos = excluded.completed_pomos,
-            target_pomos = excluded.target_pomos,
-            completed = excluded.completed,
-            updated_at = excluded.updated_at
-        `);
-        const keepPomoIds = new Set<string>();
-        for (const pTask of data.pomodoroTasks) {
-          if (!pTask) continue;
-          const pId = String(pTask.id || ('pt_' + Math.random().toString(36).substring(2, 9)));
-          keepPomoIds.add(pId);
-          upsertPomoTask.run(
-            pId,
-            userId,
-            String(pTask.title || 'Attività'),
-            pTask.linkedTodoId || pTask.linked_todo_id || null,
-            Math.max(0, Number(pTask.completedPomos ?? pTask.completed_pomos ?? 0)),
-            Math.max(1, Number(pTask.targetPomos ?? pTask.target_pomos ?? 1)),
-            pTask.completed ? 1 : 0,
-            now
-          );
-        }
-        this.deleteRemovedRows('pomodoro_tasks', userId, keepPomoIds);
+        this.db.prepare('UPDATE user_e2ee_keys SET encrypted_vault = ?, updated_at = ? WHERE user_id = ?')
+          .run(data.encryptedVault ?? null, now, userId);
       }
 
       this.db.exec('COMMIT');
@@ -623,6 +287,114 @@ export class DatabaseManager {
     }
 
     return this.getSyncData(userId);
+  }
+
+  // --- E2EE & Passkey Methods ---
+
+  getE2eeKeys(userId: string): DbUserE2eeKeys | null {
+    const stmt = this.db.prepare('SELECT * FROM user_e2ee_keys WHERE user_id = ?');
+    return (stmt.all(userId)[0] as unknown as DbUserE2eeKeys) || null;
+  }
+
+  upsertE2eeKeys(userId: string, params: {
+    e2ee_enabled?: number;
+    kdf_salt: string;
+    kdf_iterations?: number;
+    wrapped_dek_password?: string | null;
+    wrapped_dek_recovery: string;
+    recovery_proof_hash?: string | null;
+    encrypted_vault?: string | null;
+  }): DbUserE2eeKeys {
+    const now = new Date().toISOString();
+    const existing = this.getE2eeKeys(userId);
+    const enabled = params.e2ee_enabled !== undefined ? params.e2ee_enabled : (existing?.e2ee_enabled ?? 1);
+    const iterations = params.kdf_iterations ?? existing?.kdf_iterations ?? 210000;
+    const wrappedPwd = params.wrapped_dek_password !== undefined ? params.wrapped_dek_password : (existing?.wrapped_dek_password ?? null);
+    const proofHash = params.recovery_proof_hash !== undefined ? params.recovery_proof_hash : (existing?.recovery_proof_hash ?? null);
+    const vault = params.encrypted_vault !== undefined ? params.encrypted_vault : (existing?.encrypted_vault ?? null);
+
+    this.db.prepare(`
+      INSERT INTO user_e2ee_keys (user_id, e2ee_enabled, kdf_salt, kdf_iterations, wrapped_dek_password, wrapped_dek_recovery, recovery_proof_hash, encrypted_vault, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        e2ee_enabled = excluded.e2ee_enabled,
+        kdf_salt = excluded.kdf_salt,
+        kdf_iterations = excluded.kdf_iterations,
+        wrapped_dek_password = excluded.wrapped_dek_password,
+        wrapped_dek_recovery = excluded.wrapped_dek_recovery,
+        recovery_proof_hash = excluded.recovery_proof_hash,
+        encrypted_vault = excluded.encrypted_vault,
+        updated_at = excluded.updated_at
+    `).run(userId, enabled, params.kdf_salt, iterations, wrappedPwd, params.wrapped_dek_recovery, proofHash, vault, now);
+
+    return this.getE2eeKeys(userId)!;
+  }
+
+  updateUserPasswordAndWrappedDek(userId: string, newPasswordHash: string, newWrappedDekPassword: string): void {
+    const now = new Date().toISOString();
+    this.db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(newPasswordHash, now, userId);
+    this.db.prepare('UPDATE user_e2ee_keys SET wrapped_dek_password = ?, updated_at = ? WHERE user_id = ?')
+      .run(newWrappedDekPassword, now, userId);
+  }
+
+  getUserPasskeys(userId: string): DbUserPasskey[] {
+    const stmt = this.db.prepare('SELECT * FROM user_passkeys WHERE user_id = ? ORDER BY created_at DESC');
+    return stmt.all(userId) as unknown as DbUserPasskey[];
+  }
+
+  getPasskeyById(credentialId: string): DbUserPasskey | null {
+    const stmt = this.db.prepare('SELECT * FROM user_passkeys WHERE credential_id = ?');
+    return (stmt.all(credentialId)[0] as unknown as DbUserPasskey) || null;
+  }
+
+  saveUserPasskey(params: {
+    credential_id: string;
+    user_id: string;
+    public_key_spki: string;
+    alg: number;
+    transports_json?: string;
+    prf_enabled?: number;
+    wrapped_dek_passkey?: string | null;
+    label?: string | null;
+    counter?: number;
+  }): DbUserPasskey {
+    const now = new Date().toISOString();
+    this.db.prepare(`
+      INSERT INTO user_passkeys (credential_id, user_id, public_key_spki, alg, transports_json, prf_enabled, wrapped_dek_passkey, label, counter, created_at, last_used_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(credential_id) DO UPDATE SET
+        public_key_spki = excluded.public_key_spki,
+        alg = excluded.alg,
+        transports_json = excluded.transports_json,
+        prf_enabled = excluded.prf_enabled,
+        wrapped_dek_passkey = COALESCE(excluded.wrapped_dek_passkey, user_passkeys.wrapped_dek_passkey),
+        label = COALESCE(excluded.label, user_passkeys.label),
+        counter = excluded.counter
+    `).run(
+      params.credential_id,
+      params.user_id,
+      params.public_key_spki,
+      params.alg,
+      params.transports_json || '[]',
+      params.prf_enabled ? 1 : 0,
+      params.wrapped_dek_passkey ?? null,
+      params.label ?? 'Passkey dispositivo',
+      params.counter ?? 0,
+      now,
+      now
+    );
+    return this.getPasskeyById(params.credential_id)!;
+  }
+
+  updatePasskeyCounter(credentialId: string, counter: number): void {
+    const now = new Date().toISOString();
+    this.db.prepare('UPDATE user_passkeys SET counter = ?, last_used_at = ? WHERE credential_id = ?')
+      .run(counter, now, credentialId);
+  }
+
+  deleteUserPasskey(userId: string, credentialId: string): boolean {
+    const res = this.db.prepare('DELETE FROM user_passkeys WHERE user_id = ? AND credential_id = ?').run(userId, credentialId);
+    return Number(res.changes || 0) > 0;
   }
 }
 

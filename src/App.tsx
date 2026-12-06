@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { BrowserWindow, PortalTabId, BROWSER_TABS } from './components/BrowserChrome/BrowserWindow';
 import { UniHubExtensionPanel } from './components/UniHubExtension/UniHubExtensionPanel';
 import {
@@ -10,9 +10,10 @@ import {
   AiScanResult
 } from './types';
 import { Sparkles, Check } from 'lucide-react';
-import { fetchGoogleCalendarEvents } from './utils/googleCalendar';
-import { updateLayoutModePreference } from './utils/apiClient';
+import { fetchGoogleCalendarEvents, runWithGoogleTokenRefresh } from './utils/googleCalendar';
+import { updateLayoutModePreference, syncIcsFeed, getApiBaseUrl } from './utils/apiClient';
 import { useAutoCloudSync } from './utils/useCloudSync';
+import { filterAllowedNotifications, mergeNotifications, reconcileSyncedEvents } from './utils/syncNotifications';
 import {
   DEFAULT_POMODORO_SETTINGS,
   type PomodoroSettings,
@@ -99,7 +100,7 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
     try {
       const saved = localStorage.getItem('unihub_notifications');
       const parsed = saved ? JSON.parse(saved) : [];
-      return parsed.filter((n: UnifiedNotification) => n.portal !== 'Alice' && n.portal !== 'Valutami');
+      return filterAllowedNotifications(parsed);
     } catch {
       return [];
     }
@@ -227,23 +228,49 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
     localStorage.setItem('unihub_gemini_key', geminiApiKey);
   }, [geminiApiKey]);
 
+  const latestEventsRef = useRef<CalendarEvent[]>(events);
+  latestEventsRef.current = events;
+
   // Sincronizzazione automatica periodica in background (ogni 15 minuti)
   useEffect(() => {
     const SYNC_INTERVAL_MS = 15 * 60 * 1000; // 15 minuti
 
     const syncAllFeeds = async () => {
       console.log('[UniHub Auto-Sync] 🔄 Sincronizzazione automatica feed in background (intervallo 15 minuti)...');
+      let workingEvents = latestEventsRef.current;
 
-      // 1. Google Calendar sync se connesso e token valido
-      if (sources.googleConnected && sources.googleAccessToken) {
+      // 1. Google Calendar sync se connesso (rinnova automaticamente il token in silenzio se scaduto)
+      if (sources.googleConnected) {
         try {
-          const gcalEvents = await fetchGoogleCalendarEvents(sources.googleAccessToken);
+          const gcalEvents = await runWithGoogleTokenRefresh({
+            accessToken: sources.googleAccessToken,
+            googleConnected: sources.googleConnected,
+            loginHint: sources.googleAccountEmail,
+            interactiveFallback: false,
+            onTokenRefreshed: (auth) => {
+              setSources(prev => ({
+                ...prev,
+                googleConnected: true,
+                googleAccessToken: auth.accessToken,
+                googleAccountEmail: auth.email || prev.googleAccountEmail
+              }));
+            },
+            operation: (token) => fetchGoogleCalendarEvents(token)
+          });
           if (gcalEvents && gcalEvents.length >= 0) {
-            setEvents(prev => {
-              const nonGoogle = prev.filter(e => e.source !== 'google');
-              return [...gcalEvents, ...nonGoogle];
+            const res = reconcileSyncedEvents({
+              prevEvents: workingEvents,
+              incomingEvents: gcalEvents,
+              portal: 'Google',
+              sourceFilter: 'google'
             });
-            console.log(`[UniHub Auto-Sync] ✅ Google Calendar: sincronizzati ${gcalEvents.length} eventi`);
+            workingEvents = res.nextEvents;
+            latestEventsRef.current = workingEvents;
+            setEvents(workingEvents);
+            if (res.newNotifications.length > 0) {
+              setNotifications(prev => mergeNotifications(prev, res.newNotifications));
+            }
+            console.log(`[UniHub Auto-Sync] ✅ Google Calendar: sincronizzati ${gcalEvents.length} eventi (+${res.addedCount}, ~${res.updatedCount})`);
           }
         } catch (err: any) {
           console.warn('[UniHub Auto-Sync] ⚠️ Errore sincronizzazione Google Calendar:', err.message);
@@ -254,33 +281,22 @@ Iscrizioni su Moodle entro il 10 Dicembre.`);
       if (sources.icsFeeds && sources.icsFeeds.length > 0) {
         for (const feed of sources.icsFeeds) {
           try {
-            let res;
-            if (feed.url.includes('/api/mock/teams.ics') || feed.id === 'feed-demo-teams') {
-              const mockRes = await fetch('/api/mock/teams.ics');
-              const icsText = await mockRes.text();
-              res = await fetch('/api/ical/parse', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ rawIcs: icsText })
+            const data = await syncIcsFeed(feed);
+            if (data.events && data.events.length > 0) {
+              const res = reconcileSyncedEvents({
+                prevEvents: workingEvents,
+                incomingEvents: data.events,
+                portal: 'Teams',
+                sourceFilter: 'teams_ics',
+                feedName: feed.name
               });
-            } else {
-              res = await fetch('/api/ical/parse', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: feed.url })
-              });
-            }
-
-            if (res.ok) {
-              const data = await res.json();
-              if (data.events && data.events.length > 0) {
-                setEvents(prev => {
-                  const existingIds = new Set(prev.map(e => e.id));
-                  const fresh = data.events.filter((e: any) => !existingIds.has(e.id));
-                  return [...fresh, ...prev];
-                });
-                console.log(`[UniHub Auto-Sync] ✅ Feed "${feed.name}": sincronizzati ${data.events.length} eventi`);
+              workingEvents = res.nextEvents;
+              latestEventsRef.current = workingEvents;
+              setEvents(workingEvents);
+              if (res.newNotifications.length > 0) {
+                setNotifications(prev => mergeNotifications(prev, res.newNotifications));
               }
+              console.log(`[UniHub Auto-Sync] ✅ Feed "${feed.name}": sincronizzati ${data.events.length} eventi (+${res.addedCount}, ~${res.updatedCount})`);
             }
           } catch (feedErr: any) {
             console.warn(`[UniHub Auto-Sync] ⚠️ Errore sincronizzazione feed "${feed.name}":`, feedErr.message);
@@ -373,7 +389,7 @@ Mercoledì ore 14:00 - 16:30: Algoritmi e Strutture Dati (Aula C1).`;
     );
 
     try {
-      const response = await fetch('/api/scan', {
+      const response = await fetch(`${getApiBaseUrl()}/scan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

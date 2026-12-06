@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
 import { TodoItem, PriorityLevel } from '../../types';
-import { formatRelativeAcademicTime, formatEventDateTimeHeader, getUrgencyTheme, getPriorityFlagStyle, formatIsoToItalianDateTime, parseItalianDateTimeInput } from '../../utils/timeUtils';
+import {
+  formatRelativeAcademicTime,
+  formatEventDateTimeHeader,
+  getUrgencyTheme,
+  getPriorityFlagStyle,
+  formatItalianSlashDate,
+  formatIsoToHhMm,
+  getCurrentHhMm,
+  applyItalianSlashDateInputWithCaret,
+  parseTodoDueDateTime
+} from '../../utils/timeUtils';
 import { CheckSquare, Square, Plus, Trash2, ListTodo, ChevronDown, Pencil, BookOpen, Flag, AlertTriangle } from 'lucide-react';
 
 interface TodoListViewProps {
@@ -36,7 +46,8 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
   const [filterState, setFilterState] = useState<'all' | 'pending' | 'completed'>('all');
   const [newText, setNewText] = useState('');
   const [newCourse, setNewCourse] = useState('');
-  const [newDueDate, setNewDueDate] = useState('');
+  const [newDueDate, setNewDueDate] = useState(() => formatItalianSlashDate(refNow));
+  const [newDueTime, setNewDueTime] = useState(() => getCurrentHhMm(refNow));
   const [newPriority, setNewPriority] = useState<PriorityLevel>('media');
   const [showAddForm, setShowAddForm] = useState(false);
   const [expandedTodoIds, setExpandedTodoIds] = useState<Set<string>>(new Set());
@@ -46,6 +57,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
   const [editTodoText, setEditTodoText] = useState('');
   const [editTodoCourse, setEditTodoCourse] = useState('');
   const [editTodoDueDate, setEditTodoDueDate] = useState('');
+  const [editTodoDueTime, setEditTodoDueTime] = useState('');
   const [editTodoPriority, setEditTodoPriority] = useState<PriorityLevel>('media');
   const [editTodoCompleted, setEditTodoCompleted] = useState(false);
 
@@ -65,7 +77,8 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     setEditingTodo(todo);
     setEditTodoText(todo.text);
     setEditTodoCourse(todo.course || '');
-    setEditTodoDueDate(formatIsoToItalianDateTime(todo.dueDate));
+    setEditTodoDueDate(todo.dueDate ? formatItalianSlashDate(todo.dueDate) : '');
+    setEditTodoDueTime(todo.dueDate ? formatIsoToHhMm(todo.dueDate) : getCurrentHhMm(new Date()));
     setEditTodoPriority(todo.priority);
     setEditTodoCompleted(todo.completed);
   };
@@ -74,18 +87,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     e.preventDefault();
     if (!editingTodo || !editTodoText.trim()) return;
 
-    let parsedDueDate: string | undefined;
-    if (editTodoDueDate.trim()) {
-      const parsed = parseItalianDateTimeInput(editTodoDueDate);
-      if (parsed) {
-        parsedDueDate = parsed;
-      } else {
-        const d = new Date(editTodoDueDate);
-        if (!isNaN(d.getTime())) {
-          parsedDueDate = d.toISOString();
-        }
-      }
-    }
+    const parsedDueDate = parseTodoDueDateTime(editTodoDueDate, editTodoDueTime);
 
     const updated: TodoItem = {
       ...editingTodo,
@@ -123,18 +125,7 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     e.preventDefault();
     if (!newText.trim()) return;
 
-    let parsedDueDate: string | undefined;
-    if (newDueDate.trim()) {
-      const parsed = parseItalianDateTimeInput(newDueDate);
-      if (parsed) {
-        parsedDueDate = parsed;
-      } else {
-        const d = new Date(newDueDate);
-        if (!isNaN(d.getTime())) {
-          parsedDueDate = d.toISOString();
-        }
-      }
-    }
+    const parsedDueDate = parseTodoDueDateTime(newDueDate, newDueTime);
 
     const newItem: TodoItem = {
       id: 'todo-' + Math.random().toString(36).substring(2, 9),
@@ -147,9 +138,11 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
     };
 
     onAddTodo(newItem);
+    const now = new Date();
     setNewText('');
     setNewCourse('');
-    setNewDueDate('');
+    setNewDueDate(formatItalianSlashDate(now));
+    setNewDueTime(getCurrentHhMm(now));
     setShowAddForm(false);
   };
 
@@ -225,7 +218,15 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
 
         <button
           type="button"
-          onClick={() => setShowAddForm(!showAddForm)}
+          onClick={() => {
+            const nextOpen = !showAddForm;
+            if (nextOpen) {
+              const now = new Date();
+              setNewDueDate(formatItalianSlashDate(now));
+              setNewDueTime(getCurrentHhMm(now));
+            }
+            setShowAddForm(nextOpen);
+          }}
           aria-label="Nuova attività"
           title="Nuova attività"
           className="bg-blue-700 hover:bg-blue-800 text-white p-1.5 rounded-lg flex items-center justify-center transition-all duration-150 hover:scale-110 active:scale-90 shadow-2xs shrink-0"
@@ -262,14 +263,24 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
             </div>
 
             <div className="min-w-0">
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
-              <input
-                type="text"
-                placeholder="gg-mm-aa, HH:mm"
-                value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-900"
-              />
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg/mm/aa)</label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  data-testid="todo-add-due-date"
+                  placeholder="13/04/26"
+                  value={newDueDate}
+                  onChange={(e) => applyItalianSlashDateInputWithCaret(e.currentTarget, newDueDate, setNewDueDate)}
+                  className="w-full min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono text-slate-900"
+                />
+                <input
+                  type="time"
+                  aria-label="Ora scadenza"
+                  value={newDueTime}
+                  onChange={(e) => setNewDueTime(e.target.value)}
+                  className="w-20 shrink-0 bg-white border border-slate-300 rounded-lg px-1.5 py-1.5 text-xs font-mono text-slate-900"
+                />
+              </div>
             </div>
 
             <div className="min-w-0">
@@ -488,14 +499,24 @@ export const TodoListView: React.FC<TodoListViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="min-w-0">
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg-mm-aa)</label>
-                  <input
-                    type="text"
-                    placeholder="gg-mm-aa, HH:mm"
-                    value={editTodoDueDate}
-                    onChange={(e) => setEditTodoDueDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
-                  />
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Scadenza (gg/mm/aa)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      data-testid="todo-edit-due-date"
+                      placeholder="13/04/26"
+                      value={editTodoDueDate}
+                      onChange={(e) => applyItalianSlashDateInputWithCaret(e.currentTarget, editTodoDueDate, setEditTodoDueDate)}
+                      className="w-full min-w-0 border border-slate-300 rounded px-2 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                    <input
+                      type="time"
+                      aria-label="Ora scadenza"
+                      value={editTodoDueTime}
+                      onChange={(e) => setEditTodoDueTime(e.target.value)}
+                      className="w-20 shrink-0 border border-slate-300 rounded px-1.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Priorità</label>

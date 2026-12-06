@@ -11,29 +11,46 @@ import { WelcomeScreen } from './WelcomeScreen';
 import { AiScanReviewModal } from './AiScanReviewModal';
 import {
   DEFAULT_POMODORO_SETTINGS,
+  POMODORO_RUNTIME_STORAGE_KEY,
   type PomodoroMode,
+  type PomodoroRuntimeSnapshot,
   type PomodoroSettings,
   type PomodoroState,
   type PomodoroTask,
+  applyCompletedPomodorosToTasks,
   createInitialPomodoroState,
   getNextPomodoroModeAfterCompletion,
   getPomodoroActiveTheme,
   getSecondsForMode,
   isBreakMode,
+  rehydratePomodoroRuntime,
   resolveNextActivePomodoroTaskId,
   stopPomodoro,
   tickPomodoro
 } from '../../utils/pomodoro';
-import { syncEventToGoogleCalendar } from '../../utils/googleCalendar';
-import { getAuthToken } from '../../utils/apiClient';
-import { getStorageItem, setStorageItem, removeStorageItem } from '../../utils/extensionStorage';
+import {
+  syncEventToGoogleCalendar,
+  updateGoogleCalendarEvent,
+  deleteGoogleCalendarEvent,
+  getLinkedGoogleEventId,
+  runWithGoogleTokenRefresh
+} from '../../utils/googleCalendar';
+import { getAuthToken, getApiBaseUrl } from '../../utils/apiClient';
+import { getInitialStorageItem, getStorageItem, setStorageItem, removeStorageItem } from '../../utils/extensionStorage';
+import { expandAiDetectedEvent } from '../../utils/recurrenceUtils';
+import {
+  filterAllowedNotifications,
+  mergeNotifications,
+  reconcileSyncedEvents
+} from '../../utils/syncNotifications';
 import {
   CalendarEvent,
   UnifiedNotification,
   TodoItem,
   ClipboardSnippet,
   CalendarSourceState,
-  AiScanResult
+  AiScanResult,
+  AiDetectedEvent
 } from '../../types';
 
 interface UniHubExtensionPanelProps {
@@ -110,13 +127,61 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   const pomodoroTasks = externalPomodoroTasks ?? internalPomodoroTasks;
   const setPomodoroTasks = externalSetPomodoroTasks ?? setInternalPomodoroTasks;
 
-  const [pomodoroMode, setPomodoroMode] = useState<PomodoroMode>('pomodoro');
-  const [pomodoroState, setPomodoroState] = useState<PomodoroState>(() =>
-    createInitialPomodoroState(getSecondsForMode('pomodoro', pomodoroSettings))
+  const initialPomodoroSyncRef = React.useRef<{
+    snapshot: PomodoroRuntimeSnapshot | null;
+    rehydrated: ReturnType<typeof rehydratePomodoroRuntime>;
+  } | null>(null);
+  if (initialPomodoroSyncRef.current === null) {
+    const syncSnapshot = getInitialStorageItem<PomodoroRuntimeSnapshot | null>(
+      POMODORO_RUNTIME_STORAGE_KEY,
+      null
+    );
+    const baseSettings = externalPomodoroSettings ?? DEFAULT_POMODORO_SETTINGS;
+    initialPomodoroSyncRef.current = {
+      snapshot: syncSnapshot,
+      rehydrated: rehydratePomodoroRuntime(syncSnapshot, baseSettings, Date.now())
+    };
+  }
+
+  const [pomodoroMode, setPomodoroMode] = useState<PomodoroMode>(
+    () => initialPomodoroSyncRef.current!.rehydrated.mode
   );
-  const [pomodoroSessionActive, setPomodoroSessionActive] = useState(false);
-  const [completedPomodorosInCycle, setCompletedPomodorosInCycle] = useState(0);
-  const [activePomodoroTaskId, setActivePomodoroTaskId] = useState<string | null>(null);
+  const [pomodoroState, setPomodoroState] = useState<PomodoroState>(
+    () => initialPomodoroSyncRef.current!.rehydrated.state
+  );
+  const [pomodoroTargetEndTimeMs, setPomodoroTargetEndTimeMs] = useState<number | null>(
+    () => initialPomodoroSyncRef.current!.rehydrated.targetEndTimeMs
+  );
+  const [pomodoroSessionActive, setPomodoroSessionActive] = useState(
+    () => initialPomodoroSyncRef.current!.rehydrated.sessionActive
+  );
+  const [completedPomodorosInCycle, setCompletedPomodorosInCycle] = useState(
+    () => initialPomodoroSyncRef.current!.rehydrated.completedPomodorosInCycle
+  );
+  const [activePomodoroTaskId, setActivePomodoroTaskId] = useState<string | null>(
+    () => initialPomodoroSyncRef.current!.rehydrated.activeTaskId
+  );
+  const pomodoroRuntimeReadyRef = React.useRef(false);
+
+  const persistPomodoroRuntimeSnapshot = React.useCallback(
+    (next: {
+      mode: PomodoroMode;
+      isRunning: boolean;
+      remainingSeconds: number;
+      totalSeconds: number;
+      targetEndTimeMs: number | null;
+      sessionActive: boolean;
+      completedPomodorosInCycle: number;
+      activeTaskId: string | null;
+    }) => {
+      const snapshot: PomodoroRuntimeSnapshot = {
+        ...next,
+        updatedAtMs: Date.now()
+      };
+      setStorageItem(POMODORO_RUNTIME_STORAGE_KEY, snapshot).catch(() => {});
+    },
+    []
+  );
 
   useEffect(() => {
     if (externalPomodoroSettings !== undefined && externalPomodoroTasks !== undefined) return;
@@ -131,7 +196,13 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
             ...parsed
           };
           setInternalPomodoroSettings(merged);
-          setPomodoroState(createInitialPomodoroState(getSecondsForMode('pomodoro', merged)));
+          const curSnapshot = getInitialStorageItem<PomodoroRuntimeSnapshot | null>(
+            POMODORO_RUNTIME_STORAGE_KEY,
+            null
+          );
+          if (!curSnapshot) {
+            setPomodoroState(createInitialPomodoroState(getSecondsForMode('pomodoro', merged)));
+          }
         }
       }
       if (externalPomodoroTasks === undefined) {
@@ -169,6 +240,112 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   }, [pomodoroTasks, externalPomodoroTasks]);
 
   useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [storageRuntime, storageSettings] = await Promise.all([
+          getStorageItem<PomodoroRuntimeSnapshot | null>(POMODORO_RUNTIME_STORAGE_KEY, null),
+          getStorageItem<Partial<PomodoroSettings> | null>('unihub_pomodoro_settings', null)
+        ]);
+        if (!active) return;
+
+        const effectiveSettings: PomodoroSettings = storageSettings
+          ? { ...DEFAULT_POMODORO_SETTINGS, ...storageSettings }
+          : pomodoroSettings;
+
+        const syncSnapshot = initialPomodoroSyncRef.current?.snapshot ?? null;
+        const chosenSnapshot =
+          storageRuntime &&
+          (!syncSnapshot || (storageRuntime.updatedAtMs || 0) >= (syncSnapshot.updatedAtMs || 0))
+            ? storageRuntime
+            : syncSnapshot;
+
+        const rehydrated = rehydratePomodoroRuntime(chosenSnapshot, effectiveSettings, Date.now());
+        if (chosenSnapshot) {
+          setPomodoroMode(rehydrated.mode);
+          setPomodoroState(rehydrated.state);
+          setPomodoroTargetEndTimeMs(rehydrated.targetEndTimeMs);
+          setPomodoroSessionActive(rehydrated.sessionActive);
+          setCompletedPomodorosInCycle(rehydrated.completedPomodorosInCycle);
+          setActivePomodoroTaskId(rehydrated.activeTaskId);
+
+          if (rehydrated.completedPomodorosDelta > 0) {
+            setPomodoroTasks((currentTasks) => {
+              const { nextTasks, nextActiveTaskId, newlyReachedTargetTasks } =
+                applyCompletedPomodorosToTasks(
+                  currentTasks,
+                  rehydrated.completedPomodorosDelta,
+                  rehydrated.activeTaskId,
+                  effectiveSettings.autoCheckTasks
+                );
+              setActivePomodoroTaskId(nextActiveTaskId);
+              if (effectiveSettings.autoCompleteLinkedTodo) {
+                for (const reached of newlyReachedTargetTasks) {
+                  completeLinkedTodoIfConfigured(reached);
+                }
+              }
+              return nextTasks;
+            });
+            onToastMessage(
+              rehydrated.completedPomodorosDelta === 1
+                ? 'Pomodoro completato mentre l’estensione era chiusa!'
+                : `${rehydrated.completedPomodorosDelta} Pomodori completati mentre l’estensione era chiusa!`
+            );
+          } else if (rehydrated.lastCompletedPhase) {
+            onToastMessage('Pausa terminata! Pronto per il prossimo Pomodoro.');
+          }
+
+          if (rehydrated.lastCompletedPhase !== null || rehydrated.state.isRunning !== chosenSnapshot.isRunning) {
+            persistPomodoroRuntimeSnapshot({
+              mode: rehydrated.mode,
+              isRunning: rehydrated.state.isRunning,
+              remainingSeconds: rehydrated.state.remainingSeconds,
+              totalSeconds: rehydrated.state.totalSeconds,
+              targetEndTimeMs: rehydrated.targetEndTimeMs,
+              sessionActive: rehydrated.sessionActive,
+              completedPomodorosInCycle: rehydrated.completedPomodorosInCycle,
+              activeTaskId: rehydrated.activeTaskId
+            });
+          }
+        }
+      } catch {
+        // Ignore storage read errors
+      } finally {
+        if (active) {
+          pomodoroRuntimeReadyRef.current = true;
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pomodoroRuntimeReadyRef.current) return;
+    persistPomodoroRuntimeSnapshot({
+      mode: pomodoroMode,
+      isRunning: pomodoroState.isRunning,
+      remainingSeconds: pomodoroState.remainingSeconds,
+      totalSeconds: pomodoroState.totalSeconds,
+      targetEndTimeMs: pomodoroTargetEndTimeMs,
+      sessionActive: pomodoroSessionActive,
+      completedPomodorosInCycle,
+      activeTaskId: activePomodoroTaskId
+    });
+  }, [
+    pomodoroMode,
+    pomodoroState.isRunning,
+    pomodoroState.totalSeconds,
+    pomodoroTargetEndTimeMs,
+    pomodoroSessionActive,
+    completedPomodorosInCycle,
+    activePomodoroTaskId,
+    persistPomodoroRuntimeSnapshot
+  ]);
+
+  useEffect(() => {
     if (!pomodoroState.isRunning && !pomodoroSessionActive) {
       const secs = getSecondsForMode(pomodoroMode, pomodoroSettings);
       setPomodoroState((prev) =>
@@ -181,13 +358,39 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
 
   useEffect(() => {
     if (!pomodoroState.isRunning) return;
-    const intervalId = window.setInterval(() => {
+    const syncRemainingFromClock = () => {
+      if (pomodoroTargetEndTimeMs && Number.isFinite(pomodoroTargetEndTimeMs)) {
+        const rem = Math.max(0, Math.ceil((pomodoroTargetEndTimeMs - Date.now()) / 1000));
+        setPomodoroState((prev) => {
+          if (!prev.isRunning) return prev;
+          if (rem <= 0) {
+            return { ...prev, isRunning: false, remainingSeconds: 0 };
+          }
+          if (prev.remainingSeconds === rem) return prev;
+          return { ...prev, remainingSeconds: rem };
+        });
+        return;
+      }
       setPomodoroState((prev) => tickPomodoro(prev));
-    }, 1000);
+    };
+
+    syncRemainingFromClock();
+    const intervalId = window.setInterval(syncRemainingFromClock, 500);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncRemainingFromClock();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
     return () => {
       window.clearInterval(intervalId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
     };
-  }, [pomodoroState.isRunning]);
+  }, [pomodoroState.isRunning, pomodoroTargetEndTimeMs]);
 
   const completeLinkedTodoIfConfigured = (task: PomodoroTask) => {
     if (!pomodoroSettings.autoCompleteLinkedTodo || !task.linkedTodoId) return;
@@ -199,6 +402,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
 
   const maybeClearSessionIfAllTasksCompleted = (nextTasks: PomodoroTask[]) => {
     if (nextTasks.length > 0 && nextTasks.every((t) => t.completed)) {
+      setPomodoroTargetEndTimeMs(null);
       setPomodoroSessionActive(false);
       setPomodoroState((prev) => ({ ...prev, isRunning: false }));
     }
@@ -266,11 +470,15 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       updatedTasks.length > 0 &&
       updatedTasks.every((t) => t.completed);
 
+    const nextIsRunning = allDoneAfterBreak ? false : shouldAutoStart;
+    const nextEndMs = nextIsRunning ? Date.now() + nextSeconds * 1000 : null;
+
     setCompletedPomodorosInCycle(nextCompletedPomodorosInCycle);
     setPomodoroMode(nextMode);
     setPomodoroSessionActive(!allDoneAfterBreak);
+    setPomodoroTargetEndTimeMs(nextEndMs);
     setPomodoroState({
-      isRunning: allDoneAfterBreak ? false : shouldAutoStart,
+      isRunning: nextIsRunning,
       remainingSeconds: nextSeconds,
       totalSeconds: nextSeconds
     });
@@ -301,25 +509,39 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
 
   const handleSwitchPomodoroMode = (nextMode: PomodoroMode) => {
     const secs = getSecondsForMode(nextMode, pomodoroSettings);
+    setPomodoroTargetEndTimeMs(null);
     setPomodoroMode(nextMode);
     setPomodoroState(stopPomodoro(secs));
   };
 
   const handleTogglePomodoroStartPause = () => {
-    setPomodoroState((prev) => {
-      const nextRunning = !prev.isRunning;
-      if (nextRunning) {
-        setPomodoroSessionActive(true);
-      }
-      return {
+    if (pomodoroState.isRunning) {
+      const exactRemaining =
+        pomodoroTargetEndTimeMs && Number.isFinite(pomodoroTargetEndTimeMs)
+          ? Math.max(1, Math.min(pomodoroState.totalSeconds, Math.ceil((pomodoroTargetEndTimeMs - Date.now()) / 1000)))
+          : pomodoroState.remainingSeconds;
+      setPomodoroTargetEndTimeMs(null);
+      setPomodoroState((prev) => ({
         ...prev,
-        isRunning: nextRunning
-      };
-    });
+        isRunning: false,
+        remainingSeconds: exactRemaining
+      }));
+    } else {
+      const secsToRun = Math.max(1, pomodoroState.remainingSeconds);
+      const nextEndMs = Date.now() + secsToRun * 1000;
+      setPomodoroSessionActive(true);
+      setPomodoroTargetEndTimeMs(nextEndMs);
+      setPomodoroState((prev) => ({
+        ...prev,
+        isRunning: true,
+        remainingSeconds: secsToRun
+      }));
+    }
   };
 
   const handleResetPomodoroTimer = () => {
     const secs = getSecondsForMode(pomodoroMode, pomodoroSettings);
+    setPomodoroTargetEndTimeMs(null);
     setPomodoroSessionActive(false);
     setPomodoroState(stopPomodoro(secs));
   };
@@ -341,6 +563,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       updatedTasks.length > 0 &&
       updatedTasks.every((t) => t.completed);
 
+    setPomodoroTargetEndTimeMs(null);
     setCompletedPomodorosInCycle(nextCompletedPomodorosInCycle);
     setPomodoroMode(nextMode);
     setPomodoroSessionActive(!allDoneAfterBreak);
@@ -468,28 +691,34 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     if (data.events) {
       setEvents(data.events);
       try { localStorage.setItem('unihub_events', JSON.stringify(data.events)); } catch {}
+      setStorageItem('unihub_events', JSON.stringify(data.events)).catch(() => {});
     }
     if (data.todos) {
       setTodos(data.todos);
       try { localStorage.setItem('unihub_todos', JSON.stringify(data.todos)); } catch {}
+      setStorageItem('unihub_todos', JSON.stringify(data.todos)).catch(() => {});
     }
     if (data.snippets) {
       setSnippets(data.snippets);
       try { localStorage.setItem('unihub_snippets', JSON.stringify(data.snippets)); } catch {}
+      setStorageItem('unihub_snippets', JSON.stringify(data.snippets)).catch(() => {});
     }
     if (data.pomodoroTasks) {
       setPomodoroTasks(data.pomodoroTasks);
       try { localStorage.setItem('unihub_pomodoro_tasks', JSON.stringify(data.pomodoroTasks)); } catch {}
+      setStorageItem('unihub_pomodoro_tasks', JSON.stringify(data.pomodoroTasks)).catch(() => {});
     }
     if (data.pomodoroSettings) {
       const mergedPomoSettings = { ...DEFAULT_POMODORO_SETTINGS, ...data.pomodoroSettings };
       setPomodoroSettings(mergedPomoSettings);
       try { localStorage.setItem('unihub_pomodoro_settings', JSON.stringify(mergedPomoSettings)); } catch {}
+      setStorageItem('unihub_pomodoro_settings', JSON.stringify(mergedPomoSettings)).catch(() => {});
     }
     if (data.preferences?.gemini_api_key !== undefined) {
       const keyVal = data.preferences.gemini_api_key || '';
       setGeminiApiKey(keyVal);
       try { localStorage.setItem('unihub_gemini_key', keyVal); } catch {}
+      setStorageItem('unihub_gemini_key', keyVal).catch(() => {});
     }
     if (data.authTokens) {
       setSources(prev => {
@@ -502,6 +731,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
           icsFeeds: Array.isArray(data.authTokens.ics_feeds) ? data.authTokens.ics_feeds : prev.icsFeeds
         };
         try { localStorage.setItem('unihub_sources', JSON.stringify(next)); } catch {}
+        setStorageItem('unihub_sources', JSON.stringify(next)).catch(() => {});
         return next;
       });
     }
@@ -515,6 +745,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     setNotifications([]);
     setPomodoroTasks([]);
     setPomodoroSettings(DEFAULT_POMODORO_SETTINGS);
+    setPomodoroTargetEndTimeMs(null);
     setPomodoroSessionActive(false);
     setPomodoroState(createInitialPomodoroState(getSecondsForMode('pomodoro', DEFAULT_POMODORO_SETTINGS)));
     setSources({
@@ -536,6 +767,7 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       'unihub_notifications',
       'unihub_pomodoro_tasks',
       'unihub_pomodoro_settings',
+      POMODORO_RUNTIME_STORAGE_KEY,
       'unihub_sources',
       'unihub_gemini_key',
       'unihub_onboarding_done'
@@ -545,44 +777,225 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     onToastMessage('Disconnesso. Dati locali azzerati.');
   };
 
-  // Filter out any Alice or Valutami notifications
-  const allowedNotifications = notifications.filter(
-    n => n.portal !== 'Alice' && n.portal !== 'Valutami'
-  );
+  // Filter out Alice, Valutami and removed Moodle notifications
+  const allowedNotifications = filterAllowedNotifications(notifications);
 
   // Counts
   const unreadNotificationsCount = allowedNotifications.filter(n => !n.isRead).length;
   const pendingTodosCount = todos.filter(t => !t.completed).length;
 
+  const executeGoogleMutation = async <T,>(
+    operation: (token: string) => Promise<T>,
+    interactiveFallback = true
+  ): Promise<T> => {
+    return runWithGoogleTokenRefresh({
+      accessToken: sources.googleAccessToken,
+      googleConnected: sources.googleConnected,
+      loginHint: sources.googleAccountEmail,
+      interactiveFallback,
+      onTokenRefreshed: (auth) => {
+        setSources(prev => ({
+          ...prev,
+          googleConnected: true,
+          googleAccessToken: auth.accessToken,
+          googleAccountEmail: auth.email || prev.googleAccountEmail
+        }));
+      },
+      operation
+    });
+  };
+
+  const eventsDifferForGoogle = (a: CalendarEvent, b: CalendarEvent): boolean =>
+    a.title !== b.title ||
+    a.start !== b.start ||
+    (a.end || '') !== (b.end || '') ||
+    (a.location || '') !== (b.location || '') ||
+    a.category !== b.category ||
+    (a.description || '') !== (b.description || '') ||
+    (a.course || '') !== (b.course || '');
+
   // Calendar handlers
   const handleAddEvent = (newEvent: CalendarEvent) => {
-    setEvents(prev => [newEvent, ...prev]);
-    onToastMessage(`Evento "${newEvent.title}" aggiunto al calendario UniHub.`);
+    const linkedGoogleId = getLinkedGoogleEventId(newEvent);
+    const shouldPushToGoogle =
+      sources.googleConnected && newEvent.syncToGoogle !== false && !linkedGoogleId;
+    const eventToStore: CalendarEvent = shouldPushToGoogle
+      ? { ...newEvent, syncToGoogle: true }
+      : newEvent;
+
+    setEvents(prev => [eventToStore, ...prev]);
+    if (shouldPushToGoogle) {
+      void syncCreatedEventsWithGoogle([eventToStore], `Evento "${eventToStore.title}" aggiunto`);
+    } else {
+      onToastMessage(`Evento "${newEvent.title}" aggiunto al calendario UniHub.`);
+    }
   };
 
   const handleAddEvents = (newEvents: CalendarEvent[]) => {
     if (newEvents.length === 0) return;
-    setEvents(prev => [...newEvents, ...prev]);
-    onToastMessage(
-      newEvents.length === 1
-        ? `Evento "${newEvents[0].title}" aggiunto al calendario UniHub.`
-        : `Aggiunti ${newEvents.length} eventi "${newEvents[0].title}" al calendario UniHub.`
+    const eventsToStore = newEvents.map(ev =>
+      sources.googleConnected && ev.syncToGoogle !== false && !getLinkedGoogleEventId(ev)
+        ? { ...ev, syncToGoogle: true }
+        : ev
     );
+    setEvents(prev => [...eventsToStore, ...prev]);
+
+    const label =
+      eventsToStore.length === 1
+        ? `Evento "${eventsToStore[0].title}" aggiunto`
+        : `Aggiunti ${eventsToStore.length} eventi "${eventsToStore[0].title}"`;
+
+    const toPush = eventsToStore.filter(
+      ev => ev.syncToGoogle && !getLinkedGoogleEventId(ev)
+    );
+    if (sources.googleConnected && toPush.length > 0) {
+      void syncCreatedEventsWithGoogle(toPush, label);
+    } else {
+      onToastMessage(`${label} al calendario UniHub.`);
+    }
   };
 
   const handleUpdateEvent = (updatedEvent: CalendarEvent) => {
-    setEvents(prev => prev.map(e => (e.id === updatedEvent.id ? updatedEvent : e)));
-    onToastMessage(`Evento "${updatedEvent.title}" aggiornato.`);
+    const prevEv = events.find(e => e.id === updatedEvent.id);
+    const linkedGoogleId =
+      getLinkedGoogleEventId(updatedEvent) || getLinkedGoogleEventId(prevEv);
+    const normalizedEvent: CalendarEvent = {
+      ...updatedEvent,
+      ...(linkedGoogleId
+        ? { googleEventId: linkedGoogleId, syncToGoogle: true }
+        : prevEv?.syncToGoogle && updatedEvent.syncToGoogle === undefined
+          ? { syncToGoogle: true }
+          : {})
+    };
+
+    setEvents(prev => prev.map(e => (e.id === updatedEvent.id ? normalizedEvent : e)));
+
+    if (sources.googleConnected && (linkedGoogleId || normalizedEvent.syncToGoogle)) {
+      void (async () => {
+        try {
+          if (linkedGoogleId) {
+            await executeGoogleMutation((token) =>
+              updateGoogleCalendarEvent(normalizedEvent, token)
+            );
+          } else {
+            const res = await executeGoogleMutation((token) =>
+              syncEventToGoogleCalendar(normalizedEvent, token)
+            );
+            if (res.googleEventId) {
+              setEvents(prev =>
+                prev.map(e =>
+                  e.id === normalizedEvent.id
+                    ? { ...e, googleEventId: res.googleEventId, syncToGoogle: true }
+                    : e
+                )
+              );
+            }
+          }
+          onToastMessage(`Evento "${normalizedEvent.title}" aggiornato e sincronizzato con Google.`);
+        } catch (err: any) {
+          console.warn('[Google Calendar Sync Update]', err?.message || err);
+          onToastMessage(
+            `Evento aggiornato su UniHub (Errore Google: ${err?.message || 'riprova'})`
+          );
+        }
+      })();
+    } else {
+      onToastMessage(`Evento "${updatedEvent.title}" aggiornato.`);
+    }
   };
 
   const handleUpdateEvents = (nextAllEvents: CalendarEvent[], title?: string) => {
-    setEvents(nextAllEvents);
+    const prevEventsSnapshot = events;
+    const prevById = new Map<string, CalendarEvent>();
+    for (const ev of prevEventsSnapshot) {
+      prevById.set(ev.id, ev);
+    }
+
+    const normalizedNextAll = nextAllEvents.map(ev => {
+      const prev = prevById.get(ev.id);
+      const linkedGoogleId = getLinkedGoogleEventId(ev) || getLinkedGoogleEventId(prev);
+      return linkedGoogleId
+        ? { ...ev, googleEventId: linkedGoogleId, syncToGoogle: true }
+        : prev?.syncToGoogle && ev.syncToGoogle === undefined
+          ? { ...ev, syncToGoogle: true }
+          : ev;
+    });
+
+    setEvents(normalizedNextAll);
     onToastMessage(title ? `Serie "${title}" aggiornata.` : 'Eventi aggiornati.');
+
+    if (!sources.googleConnected) return;
+
+    const nextById = new Map<string, CalendarEvent>();
+    for (const ev of normalizedNextAll) {
+      nextById.set(ev.id, ev);
+    }
+
+    const deletedGoogleEvents = prevEventsSnapshot.filter(
+      ev => !nextById.has(ev.id) && Boolean(getLinkedGoogleEventId(ev))
+    );
+    const updatedGoogleEvents = normalizedNextAll.filter(ev => {
+      const prev = prevById.get(ev.id);
+      return Boolean(prev && getLinkedGoogleEventId(ev) && eventsDifferForGoogle(prev, ev));
+    });
+    const addedSeriesEvents = normalizedNextAll.filter(
+      ev =>
+        !prevById.has(ev.id) &&
+        !getLinkedGoogleEventId(ev) &&
+        ev.syncToGoogle !== false
+    );
+
+    if (
+      deletedGoogleEvents.length === 0 &&
+      updatedGoogleEvents.length === 0 &&
+      addedSeriesEvents.length === 0
+    ) {
+      return;
+    }
+
+    void (async () => {
+      try {
+        const createdGoogleIds = new Map<string, string>();
+        await executeGoogleMutation(async (token) => {
+          for (const ev of deletedGoogleEvents) {
+            await deleteGoogleCalendarEvent(ev, token);
+          }
+          for (const ev of updatedGoogleEvents) {
+            await updateGoogleCalendarEvent(ev, token);
+          }
+          for (const ev of addedSeriesEvents) {
+            const res = await syncEventToGoogleCalendar(ev, token);
+            if (res.googleEventId) {
+              createdGoogleIds.set(ev.id, res.googleEventId);
+            }
+          }
+        });
+        if (createdGoogleIds.size > 0) {
+          setEvents(prev =>
+            prev.map(e =>
+              createdGoogleIds.has(e.id)
+                ? { ...e, googleEventId: createdGoogleIds.get(e.id), syncToGoogle: true }
+                : e
+            )
+          );
+        }
+      } catch (err: any) {
+        console.warn('[Google Calendar Sync Series]', err?.message || err);
+        onToastMessage(`Serie aggiornata su UniHub (Errore Google: ${err?.message || 'riprova'})`);
+      }
+    })();
   };
 
   const handleDeleteEvent = (id: string) => {
+    const existing = events.find(e => e.id === id);
     setEvents(prev => prev.filter(e => e.id !== id));
     onToastMessage('Evento rimosso dal calendario.');
+    if (existing && getLinkedGoogleEventId(existing) && sources.googleConnected) {
+      executeGoogleMutation((token) => deleteGoogleCalendarEvent(existing, token)).catch((err) => {
+        console.warn('[Google Calendar Sync Delete]', err?.message || err);
+        onToastMessage(`Evento rimosso su UniHub (Errore Google: ${err?.message || 'riprova'})`);
+      });
+    }
   };
 
   // Notification handlers
@@ -615,15 +1028,27 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   const handleAddEventFromNotification = (notif: UnifiedNotification) => {
     if (notif.suggestedAction?.payload) {
       const p = notif.suggestedAction.payload;
+      const existingById = p.id ? events.find(e => e.id === p.id) : undefined;
+      if (existingById) {
+        handleUpdateEvent({
+          ...existingById,
+          ...p,
+          id: existingById.id,
+          source: existingById.source
+        });
+        handleMarkNotificationRead(notif.id);
+        return;
+      }
+
       const newEvt: CalendarEvent = {
-        id: 'evt-' + Math.random().toString(36).substring(2, 9),
+        id: p.id || ('evt-' + Math.random().toString(36).substring(2, 9)),
         title: p.title || notif.title,
         course: p.course || notif.course,
         start: p.start || new Date().toISOString(),
         end: p.end || new Date(Date.now() + 2 * 3600 * 1000).toISOString(),
         location: p.location || 'Polo Universitario',
         category: p.category || 'prova_itinere',
-        source: 'unihub'
+        source: p.source || 'unihub'
       };
       handleAddEvent(newEvt);
       handleMarkNotificationRead(notif.id);
@@ -663,23 +1088,34 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     onToastMessage('Appunto eliminato.');
   };
 
-  // iCal import from sources
+  // iCal import from sources (rileva nuovi eventi e modifiche generando notifiche Teams)
   const handleImportIcsEvents = (importedEvents: CalendarEvent[], feedName: string) => {
-    setEvents(prev => {
-      // filter out existing from same source or merge
-      const existingIds = new Set(prev.map(e => e.id));
-      const fresh = importedEvents.filter(e => !existingIds.has(e.id));
-      return [...fresh, ...prev];
+    const res = reconcileSyncedEvents({
+      prevEvents: events,
+      incomingEvents: importedEvents,
+      portal: 'Teams',
+      sourceFilter: 'teams_ics',
+      feedName
     });
+    setEvents(res.nextEvents);
+    if (res.newNotifications.length > 0) {
+      setNotifications(prev => mergeNotifications(prev, res.newNotifications));
+    }
     onToastMessage(`${importedEvents.length} lezioni sincronizzate da ${feedName}.`);
   };
 
-  // Google Calendar import from real OAuth API
+  // Google Calendar import from real OAuth API (rileva nuovi eventi e modifiche generando notifiche Google)
   const handleImportGoogleEvents = (newGoogleEvents: CalendarEvent[]) => {
-    setEvents(prev => {
-      const nonGoogle = prev.filter(e => e.source !== 'google');
-      return [...newGoogleEvents, ...nonGoogle];
+    const res = reconcileSyncedEvents({
+      prevEvents: events,
+      incomingEvents: newGoogleEvents,
+      portal: 'Google',
+      sourceFilter: 'google'
     });
+    setEvents(res.nextEvents);
+    if (res.newNotifications.length > 0) {
+      setNotifications(prev => mergeNotifications(prev, res.newNotifications));
+    }
     onToastMessage(`Sincronizzati ${newGoogleEvents.length} eventi dal tuo Google Calendar!`);
   };
 
@@ -688,50 +1124,69 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
     onToastMessage('Account Google scollegato ed eventi rimossi dal calendario.');
   };
 
+  // Shared helper to push created events to Google Calendar and persist 1-to-1 googleEventId
+  const syncCreatedEventsWithGoogle = async (createdList: CalendarEvent[], label: string): Promise<void> => {
+    if (createdList.length === 0) return;
+    if (sources.googleConnected) {
+      try {
+        const createdGoogleIds = new Map<string, string>();
+        await executeGoogleMutation(async (token) => {
+          for (const ev of createdList) {
+            if (getLinkedGoogleEventId(ev)) continue;
+            const res = await syncEventToGoogleCalendar(ev, token);
+            if (res.googleEventId) {
+              createdGoogleIds.set(ev.id, res.googleEventId);
+            }
+          }
+        });
+        if (createdGoogleIds.size > 0) {
+          setEvents(prev =>
+            prev.map(e =>
+              createdGoogleIds.has(e.id)
+                ? { ...e, googleEventId: createdGoogleIds.get(e.id), syncToGoogle: true }
+                : e
+            )
+          );
+        }
+        onToastMessage(`${label} e sincronizzato con Google Calendar!`);
+      } catch (err: any) {
+        console.error('[Google Calendar Sync Error]', err);
+        onToastMessage(`${label} (Errore Google: ${err.message})`);
+      }
+      return;
+    }
+
+    try {
+      await fetch(`${getApiBaseUrl()}/google/sync-event`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event: createdList[0],
+          userEmail: sources.googleAccountEmail || 'studente.unipi@gmail.com'
+        })
+      });
+      onToastMessage(`${label} e inviato a Google Calendar!`);
+    } catch {
+      onToastMessage(`${label}.`);
+    }
+  };
+
   // AI Scan confirmation modal handler
   const handleConfirmAiEvents = async (
-    eventsToAdd: Omit<CalendarEvent, 'id' | 'source'>[],
+    eventsToAdd: AiDetectedEvent[],
     syncToGoogle: boolean
   ) => {
-    const createdList: CalendarEvent[] = eventsToAdd.map(e => ({
-      ...e,
-      id: 'ai-' + Math.random().toString(36).substring(2, 9),
-      source: 'ai_scan',
-      syncToGoogle
-    }));
+    const createdList: CalendarEvent[] = eventsToAdd.flatMap((e) =>
+      expandAiDetectedEvent(e, syncToGoogle)
+    );
 
     setEvents(prev => [...createdList, ...prev]);
 
-    if (syncToGoogle) {
-      if (sources.googleAccessToken) {
-        try {
-          for (const ev of createdList) {
-            await syncEventToGoogleCalendar(ev, sources.googleAccessToken);
-          }
-          onToastMessage(
-            `Aggiunti ${createdList.length} eventi a UniHub e sincronizzati sul tuo Google Calendar reale!`
-          );
-        } catch (err: any) {
-          console.error('[Google Calendar Sync Error]', err);
-          onToastMessage(
-            `Aggiunti ${createdList.length} eventi al calendario UniHub (Errore Google: ${err.message})`
-          );
-        }
-      } else {
-        try {
-          await fetch('/api/google/sync-event', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              event: createdList[0],
-              userEmail: sources.googleAccountEmail || 'studente.unipi@gmail.com'
-            })
-          });
-          onToastMessage(`Aggiunti ${createdList.length} eventi a UniHub e Google Calendar!`);
-        } catch {
-          onToastMessage(`Aggiunti ${createdList.length} eventi al calendario UniHub.`);
-        }
-      }
+    const count = createdList.length;
+    const msg = count === 1 ? '1 evento aggiunto' : `${count} eventi aggiunti`;
+
+    if (syncToGoogle && createdList.length > 0) {
+      await syncCreatedEventsWithGoogle(createdList, `${msg} a UniHub`);
     }
 
     const handleUndo = () => {
@@ -740,8 +1195,6 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
       onToastMessage('Aggiunta annullata');
     };
 
-    const count = createdList.length;
-    const msg = count === 1 ? `1 evento aggiunto` : `${count} eventi aggiunti`;
     onToastMessage(msg, { label: 'Annulla', onClick: handleUndo });
 
     setScanResult(null);
@@ -749,48 +1202,21 @@ export const UniHubExtensionPanel: React.FC<UniHubExtensionPanelProps> = ({
   };
 
   const handleImportSingleAiEvent = async (
-    eventToAdd: Omit<CalendarEvent, 'id' | 'source'>,
+    eventToAdd: AiDetectedEvent,
     syncToGoogle: boolean
   ) => {
-    const created: CalendarEvent = {
-      ...eventToAdd,
-      id: 'ai-' + Math.random().toString(36).substring(2, 9),
-      source: 'ai_scan',
-      syncToGoogle
-    };
+    const createdList = expandAiDetectedEvent(eventToAdd, syncToGoogle);
+    setEvents(prev => [...createdList, ...prev]);
 
-    setEvents(prev => [created, ...prev]);
+    const firstTitle = createdList[0]?.title || eventToAdd.title;
+    const baseLabel = createdList.length > 1
+      ? `"${firstTitle}" (${createdList.length} occorrenze) aggiunto a UniHub`
+      : `"${firstTitle}" aggiunto al calendario UniHub`;
 
-    if (syncToGoogle) {
-      if (sources.googleAccessToken) {
-        try {
-          await syncEventToGoogleCalendar(created, sources.googleAccessToken);
-          onToastMessage(
-            `"${created.title}" aggiunto a UniHub e sincronizzato con Google Calendar!`
-          );
-        } catch (err: any) {
-          console.error('[Google Calendar Sync Error]', err);
-          onToastMessage(
-            `"${created.title}" aggiunto a UniHub (Errore Google: ${err.message})`
-          );
-        }
-      } else {
-        try {
-          await fetch('/api/google/sync-event', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              event: created,
-              userEmail: sources.googleAccountEmail || 'studente.unipi@gmail.com'
-            })
-          });
-          onToastMessage(`"${created.title}" aggiunto a UniHub e Google Calendar!`);
-        } catch {
-          onToastMessage(`"${created.title}" aggiunto al calendario UniHub!`);
-        }
-      }
+    if (syncToGoogle && createdList.length > 0) {
+      await syncCreatedEventsWithGoogle(createdList, baseLabel);
     } else {
-      onToastMessage(`"${created.title}" aggiunto al calendario UniHub!`);
+      onToastMessage(`${baseLabel}!`);
     }
   };
 

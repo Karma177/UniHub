@@ -1,5 +1,6 @@
 services:
   unihub:
+    pull_policy: build
     build:
       context: .
       dockerfile: Dockerfile

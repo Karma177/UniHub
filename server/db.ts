@@ -52,7 +52,9 @@ export class DatabaseManager {
   public db: DatabaseSync;
 
   constructor(dbPath?: string) {
-    const targetPath = dbPath || path.resolve(__dirname, 'unihub.db');
+    const envDbPath = process.env.UNIHUB_DB_PATH?.trim() || process.env.DB_PATH?.trim();
+    const targetPath =
+      dbPath || (envDbPath ? path.resolve(envDbPath) : path.resolve(__dirname, 'unihub.db'));
     if (targetPath !== ':memory:') {
       const dir = path.dirname(targetPath);
       if (!fs.existsSync(dir)) {

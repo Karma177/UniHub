@@ -213,9 +213,21 @@ Il comando compila TypeScript, esegue la build Vite e lancia `scripts/prepare-ex
 - **Firefox**: apri `about:debugging#/runtime/this-firefox` → *Carica componente aggiuntivo temporaneo* → seleziona `dist-firefox/manifest.json`.
 - **Chrome / Edge**: apri `chrome://extensions` → attiva *Modalità sviluppatore* → *Carica estensione non pacchettizzata* → seleziona la cartella `dist-chrome/`.
 
+### Deploy con Docker (Self-Hosting Server)
+Puoi avviare sia il backend API sia la Web App/PWA in un unico container persistente (il database SQLite viene salvato nel volume `/app/data` tramite `UNIHUB_DB_PATH`):
+```bash
+docker compose up -d --build
+```
+Oppure costruendo e avviando direttamente con Docker:
+```bash
+docker build -t unihub:1.0 .
+docker run -d --name unihub -p 3001:3001 --env-file .env -v unihub_data:/app/data unihub:1.0
+```
+Il servizio risponde su `http://<BACKEND_SERVER_IP>:3001` (healthcheck `/api/health`).
+
 ### Verifica e Test
 ```bash
 npx tsc --noEmit
 npm test
 ```
-Esegue il type-check completo e l'intera suite `tests/verification.ts` (**Test 1–24**).
+Esegue il type-check completo e l'intera suite `tests/verification.ts` (**Test 1–25**).
